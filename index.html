@@ -1,0 +1,3047 @@
+<!DOCTYPE html>
+<html lang="ja" class="scroll-smooth">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>図解＆シミュレーター：tar / tar.gz / zip の違い（アーカイブと圧縮）</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Font Awesome CDN -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@400;600&family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Noto Sans JP"', 'Inter', 'sans-serif'],
+                        mono: ['"JetBrains Mono"', 'monospace'],
+                    },
+                    colors: {
+                        tar: {
+                            light: '#fef3c7',
+                            DEFAULT: '#f59e0b',
+                            dark: '#b45309',
+                        },
+                        targz: {
+                            light: '#e0e7ff',
+                            DEFAULT: '#4f46e5',
+                            dark: '#3730a3',
+                        },
+                        zip: {
+                            light: '#d1fae5',
+                            DEFAULT: '#10b981',
+                            dark: '#047857',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* カスタムアニメーションとトランジション */
+        body {
+            background-color: #f8fafc;
+            color: #0f172a;
+        }
+
+        .file-card {
+            transition: all 0.55s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+
+        /* アーカイブ（結合）状態：カード同士が隙間なく密着 */
+        .stage-archived .file-card {
+            margin: -2px !important;
+            border-radius: 4px !important;
+            transform: scale(0.95);
+            box-shadow: none !important;
+        }
+
+        /* tar.gz 全体圧縮状態：コンテナ自体がギュッと縮小 */
+        .container-compressed-all {
+            transform: scale(0.84);
+            background: linear-gradient(135deg, rgba(79, 70, 229, 0.12), rgba(147, 51, 234, 0.18)) !important;
+            border-color: #4f46e5 !important;
+            box-shadow: 0 20px 25px -5px rgba(79, 70, 229, 0.25);
+        }
+
+        /* zip 個別圧縮状態：各ファイルが個別にキュッと縮小してカプセル化 */
+        .file-zip-compressed {
+            transform: scale(0.88);
+            background-color: #ecfdf5 !important;
+            border-color: #10b981 !important;
+            border-width: 2px !important;
+        }
+
+        /* 圧縮プレスエフェクト用アニメーション */
+        @keyframes pulse-ring {
+            0% { transform: scale(0.95); opacity: 0.8; }
+            50% { transform: scale(1.03); opacity: 0.4; }
+            100% { transform: scale(0.95); opacity: 0.8; }
+        }
+
+        .animate-pulse-slow {
+            animation: pulse-ring 2.5s infinite ease-in-out;
+        }
+
+        @keyframes compress-squeeze {
+            0% { transform: scale(1, 1); }
+            40% { transform: scale(1.06, 0.78); }
+            70% { transform: scale(0.82, 0.92); }
+            100% { transform: scale(0.86, 0.86); }
+        }
+
+        .squeeze-effect {
+            animation: compress-squeeze 0.65s forwards cubic-bezier(0.22, 1, 0.36, 1);
+        }
+
+        /* カスタムスクロールバー */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+    </style>
+</head>
+<body class="antialiased selection:bg-indigo-600 selection:text-white">
+
+    <!-- トースト通知（コピー完了やメッセージ用） -->
+    <div id="toast" class="fixed bottom-5 right-5 z-50 transform translate-y-20 opacity-0 transition-all duration-300 pointer-events-none bg-slate-900 text-white px-4 py-3 rounded-xl shadow-xl flex items-center gap-3 border border-slate-700">
+        <i id="toast-icon" class="fa-solid fa-circle-check text-emerald-400 text-lg"></i>
+        <span id="toast-message" class="text-sm font-medium">コマンドをコピーしました</span>
+    </div>
+
+    <!-- ナビゲーションヘッダー -->
+    <header class="sticky top-0 z-40 backdrop-blur-md bg-white/85 border-b border-slate-200 shadow-sm">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 flex items-center justify-center text-white shadow-md">
+                    <i class="fa-solid fa-box-archive text-lg"></i>
+                </div>
+                <div>
+                    <h1 class="font-bold text-slate-900 text-base sm:text-lg leading-tight">Archive &amp; Compression Lab</h1>
+                </div>
+            </div>
+            <nav class="flex items-center gap-1 sm:gap-3 text-xs sm:text-sm font-medium text-slate-700">
+                <a href="#simulator" class="px-2.5 py-2 rounded-lg hover:bg-slate-100 hover:text-indigo-600 transition-colors">
+                    <i class="fa-solid fa-play mr-1 text-indigo-500"></i>シミュレーター
+                </a>
+                <a href="#concepts" class="px-2.5 py-2 rounded-lg hover:bg-slate-100 hover:text-indigo-600 transition-colors hidden md:inline-block">
+                    <i class="fa-solid fa-lightbulb mr-1 text-amber-500"></i>概念
+                </a>
+                <a href="#lz77" class="px-2.5 py-2 rounded-lg hover:bg-slate-100 hover:text-indigo-600 transition-colors">
+                    <i class="fa-solid fa-book-bookmark mr-1 text-cyan-600"></i>辞書型(LZ77)
+                </a>
+                <a href="#huffman" class="px-2.5 py-2 rounded-lg hover:bg-slate-100 hover:text-indigo-600 transition-colors">
+                    <i class="fa-solid fa-sitemap mr-1 text-violet-600"></i>ハフマン符号
+                </a>
+                <a href="#encryption" class="px-2.5 py-2 rounded-lg hover:bg-slate-100 hover:text-indigo-600 transition-colors">
+                    <i class="fa-solid fa-shield-halved mr-1 text-rose-500"></i>暗号化
+                </a>
+                <a href="#comparison" class="px-2.5 py-2 rounded-lg hover:bg-slate-100 hover:text-indigo-600 transition-colors hidden xl:inline-block">
+                    <i class="fa-solid fa-layer-group mr-1 text-emerald-500"></i>構造比較
+                </a>
+                <a href="#cheatsheet" class="px-2.5 py-2 rounded-lg hover:bg-slate-100 hover:text-indigo-600 transition-colors">
+                    <i class="fa-solid fa-terminal mr-1 text-slate-700"></i>コマンド表
+                </a>
+            </nav>
+        </div>
+    </header>
+
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-24">
+
+        <!-- ヒーローイントロダクション -->
+        <section class="text-center max-w-3xl mx-auto space-y-5">
+            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 text-xs font-semibold">
+                <span class="w-2 h-2 rounded-full bg-indigo-600 animate-ping"></span>
+                インタラクティブ図解ガイド
+            </div>
+            <h2 class="text-2xl sm:text-4xl font-extrabold text-slate-900 tracking-tight leading-tight">
+                「まとめる（アーカイブ）」と<br class="sm:hidden">「小さくする（圧縮）」は別物！
+            </h2>
+            <p class="text-slate-700 text-sm sm:text-base leading-relaxed font-medium">
+                Linuxや開発現場でよく使われる <code class="px-1.5 py-0.5 bg-amber-100 text-amber-800 rounded font-mono text-xs sm:text-sm">.tar</code>、
+                <code class="px-1.5 py-0.5 bg-indigo-100 text-indigo-800 rounded font-mono text-xs sm:text-sm">.tar.gz</code>、
+                そして日常的な <code class="px-1.5 py-0.5 bg-emerald-100 text-emerald-800 rounded font-mono text-xs sm:text-sm">.zip</code>。
+                これらがファイルをどのように処理しているのか、下のシミュレーターを動かして体験してみましょう。
+            </p>
+        </section>
+
+        <!-- 教材上の簡略化に関する注意（コールアウトスタイル） -->
+        <section class="max-w-4xl mx-auto">
+            <div class="relative overflow-hidden rounded-r-2xl border-l-4 border-l-sky-500 border-y border-r border-sky-200 bg-sky-50 p-5 sm:p-6 text-sm shadow-md">
+                <i class="fa-solid fa-circle-info absolute -bottom-4 -right-4 text-8xl text-sky-100/60 pointer-events-none"></i>
+                <div class="flex items-start gap-4 relative z-10">
+                    <div class="mt-0.5 shrink-0 w-8 h-8 rounded-full bg-sky-200 flex items-center justify-center text-sky-700">
+                        <i class="fa-solid fa-circle-info text-lg"></i>
+                    </div>
+                    <div class="space-y-1.5">
+                        <p class="font-bold text-base text-sky-900">この教材の表示値について</p>
+                        <p class="text-sm leading-relaxed text-sky-800">本ページのアニメーション、圧縮率、ビット数は、仕組みを直感的に理解するために簡略化した教育用モデルです。実際のtar、gzip、ZIP、DEFLATEにはヘッダー、ブロック構造、符号表、パディングなどのオーバーヘッドがあり、表示値と実ファイルサイズは一致しません。</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ==========================================
+             1. インタラクティブ・シミュレーター
+             ========================================== -->
+        <section id="simulator" class="scroll-mt-20">
+            <div class="bg-white rounded-3xl shadow-xl border border-slate-200 overflow-hidden">
+                
+                <!-- モード選択タブヘッダー -->
+                <div class="bg-slate-900 p-4 sm:p-6 text-white">
+                    <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                        <div>
+                            <span class="text-xs uppercase tracking-wider text-indigo-400 font-semibold">Interactive Simulator</span>
+                            <h3 class="text-lg sm:text-xl font-bold flex items-center gap-2 mt-0.5">
+                                <i class="fa-solid fa-sliders text-indigo-400"></i>
+                                処理方式を選択してシミュレーション
+                            </h3>
+                        </div>
+
+                        <!-- 3つのモード切り替えタブ -->
+                        <div class="grid grid-cols-3 gap-2 bg-slate-800 p-1.5 rounded-2xl border border-slate-700">
+                            <button onclick="switchMode('tar')" id="tab-tar" class="mode-tab flex flex-col sm:flex-row items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition-all">
+                                <i class="fa-solid fa-tape text-amber-400"></i>
+                                <span>tar</span>
+                                <span class="text-[10px] font-normal px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 hidden sm:inline">結合のみ</span>
+                            </button>
+                            <button onclick="switchMode('targz')" id="tab-targz" class="mode-tab flex flex-col sm:flex-row items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition-all">
+                                <i class="fa-solid fa-boxes-packing text-indigo-400"></i>
+                                <span>tar.gz</span>
+                                <span class="text-[10px] font-normal px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 hidden sm:inline">2段階処理</span>
+                            </button>
+                            <button onclick="switchMode('zip')" id="tab-zip" class="mode-tab flex flex-col sm:flex-row items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition-all">
+                                <i class="fa-solid fa-file-zipper text-emerald-400"></i>
+                                <span>zip</span>
+                                <span class="text-[10px] font-normal px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 hidden sm:inline">個別圧縮+格納</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 選択中モードの概要バナー -->
+                    <div id="mode-summary-banner" class="mt-4 pt-4 border-t border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs sm:text-sm text-slate-300">
+                        <div id="mode-description" class="flex items-start sm:items-center gap-2.5">
+                            <!-- JSで動的に更新 -->
+                        </div>
+                        <div id="mode-badges" class="flex flex-wrap items-center gap-2 shrink-0">
+                            <!-- JSで動的に更新 -->
+                        </div>
+                    </div>
+                </div>
+
+                <!-- シミュレーター本体エリア -->
+                <div class="p-4 sm:p-6 lg:p-8 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
+
+                    <!-- 左カラム：操作パネル＆ファイル追加（4カラム幅） -->
+                    <div class="lg:col-span-4 space-y-6">
+                        
+                        <!-- ステップ進行インジケーター -->
+                        <div class="bg-slate-50 rounded-2xl p-4 border border-slate-200">
+                            <div class="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3 flex items-center justify-between">
+                                <span>現在の工程 (Process Pipeline)</span>
+                                <span id="step-badge" class="px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[11px]">待機中</span>
+                            </div>
+                            <div id="pipeline-steps" class="space-y-2">
+                                <!-- JSでステップ一覧を描画 -->
+                            </div>
+                        </div>
+
+                        <!-- アクションボタン群 -->
+                        <div class="space-y-2.5">
+                            <button id="btn-execute" onclick="runSimulation()" class="w-full py-4 px-5 rounded-xl font-bold text-white shadow-lg shadow-indigo-500/25 bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 active:scale-[0.99] transition-all flex items-center justify-center gap-2 text-sm sm:text-base">
+                                <i class="fa-solid fa-gears"></i>
+                                <span id="btn-execute-text">パック＆圧縮を実行する</span>
+                            </button>
+
+                            <div class="grid grid-cols-2 gap-2.5">
+                                <button id="btn-step" onclick="stepSimulation()" class="py-3 px-3 rounded-xl font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 active:scale-[0.99] transition-all flex items-center justify-center gap-1.5 text-xs sm:text-sm shadow-sm">
+                                    <i class="fa-solid fa-forward-step text-indigo-600"></i>
+                                    <span>1ステップ進める</span>
+                                </button>
+                                <button id="btn-reset" onclick="resetSimulation()" class="py-3 px-3 rounded-xl font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 active:scale-[0.99] transition-all flex items-center justify-center gap-1.5 text-xs sm:text-sm shadow-sm">
+                                    <i class="fa-solid fa-rotate-left text-rose-500"></i>
+                                    <span>展開 / リセット</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- サンプルファイル追加パレット -->
+                        <div class="bg-slate-50 rounded-2xl p-5 border border-slate-200 space-y-3">
+                            <div class="flex items-center justify-between">
+                                <h4 class="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
+                                    <i class="fa-solid fa-folder-plus text-indigo-500"></i>
+                                    ファイルを追加・編集
+                                </h4>
+                                <span id="file-count-label" class="text-xs text-slate-500 font-mono">4 / 6 files</span>
+                            </div>
+                            <p class="text-xs text-slate-600 leading-relaxed font-medium">
+                                ファイルの種類によって圧縮率が変わります。追加して合計サイズの変化を確認しましょう。
+                            </p>
+                            <div class="grid grid-cols-2 gap-2">
+                                <button onclick="addPresetFile('text')" class="flex items-center gap-2 p-2 rounded-xl bg-white border border-slate-200 hover:border-indigo-400 hover:bg-indigo-50/40 transition text-left text-xs group">
+                                    <i class="fa-solid fa-file-lines text-blue-500 text-base group-hover:scale-110 transition"></i>
+                                    <div class="truncate">
+                                        <div class="font-semibold text-slate-700 truncate">report.txt</div>
+                                        <div class="text-[10px] text-slate-400">120 KB (高圧縮)</div>
+                                    </div>
+                                </button>
+                                <button onclick="addPresetFile('script')" class="flex items-center gap-2 p-2 rounded-xl bg-white border border-slate-200 hover:border-indigo-400 hover:bg-indigo-50/40 transition text-left text-xs group">
+                                    <i class="fa-solid fa-file-code text-emerald-500 text-base group-hover:scale-110 transition"></i>
+                                    <div class="truncate">
+                                        <div class="font-semibold text-slate-700 truncate">deploy.sh</div>
+                                        <div class="text-[10px] text-slate-400">40 KB (rwxr-xr-x)</div>
+                                    </div>
+                                </button>
+                                <button onclick="addPresetFile('csv')" class="flex items-center gap-2 p-2 rounded-xl bg-white border border-slate-200 hover:border-indigo-400 hover:bg-indigo-50/40 transition text-left text-xs group">
+                                    <i class="fa-solid fa-file-csv text-amber-500 text-base group-hover:scale-110 transition"></i>
+                                    <div class="truncate">
+                                        <div class="font-semibold text-slate-700 truncate">sales_log.csv</div>
+                                        <div class="text-[10px] text-slate-400">300 KB (超高圧縮)</div>
+                                    </div>
+                                </button>
+                                <button onclick="addPresetFile('image')" class="flex items-center gap-2 p-2 rounded-xl bg-white border border-slate-200 hover:border-indigo-400 hover:bg-indigo-50/40 transition text-left text-xs group">
+                                    <i class="fa-solid fa-file-image text-pink-500 text-base group-hover:scale-110 transition"></i>
+                                    <div class="truncate">
+                                        <div class="font-semibold text-slate-700 truncate">photo.jpg</div>
+                                        <div class="text-[10px] text-slate-400">250 KB (圧縮済)</div>
+                                    </div>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- サイズ比較＆圧縮率メーター -->
+                        <div class="bg-slate-900 text-white rounded-2xl p-4 space-y-3 shadow-inner">
+                            <div class="flex items-center justify-between text-xs">
+                                <span class="text-slate-400 font-medium">合計データサイズ変化</span>
+                                <span id="reduction-badge" class="px-2 py-0.5 rounded bg-slate-800 text-slate-300 font-mono font-semibold">圧縮率: 0%</span>
+                            </div>
+
+                            <div class="flex items-baseline justify-between">
+                                <div>
+                                    <span class="text-xs text-slate-400">元サイズ: </span>
+                                    <span id="original-size-text" class="font-mono text-sm text-slate-300">510 KB</span>
+                                </div>
+                                <i class="fa-solid fa-arrow-right text-slate-500 text-xs"></i>
+                                <div>
+                                    <span class="text-xs text-slate-400">処理後: </span>
+                                    <span id="current-size-text" class="font-mono text-lg font-bold text-emerald-400">510 KB</span>
+                                </div>
+                            </div>
+
+                            <!-- プログレスバー -->
+                            <div class="w-full h-3 bg-slate-800 rounded-full overflow-hidden p-0.5">
+                                <div id="size-bar" class="h-full bg-gradient-to-r from-indigo-500 to-emerald-400 rounded-full transition-all duration-700" style="width: 100%"></div>
+                            </div>
+
+                            <!-- 権限保持インジケーター -->
+                            <div class="pt-2 border-t border-slate-800 flex items-center justify-between text-xs">
+                                <span class="text-slate-400">Linux権限 (Permission) 保持:</span>
+                                <span id="permission-status" class="font-semibold text-emerald-400 flex items-center gap-1">
+                                    <i class="fa-solid fa-check-circle"></i> 完全保持
+                                </span>
+                            </div>
+                        </div>
+
+                    </div>
+
+                    <!-- 右カラム：ビジュアルステージ＆ターミナル（8カラム幅） -->
+                    <div class="lg:col-span-8 space-y-5">
+                        
+                        <!-- ビジュアルアニメーション・ステージ -->
+                        <div class="relative min-h-[420px] sm:min-h-[450px] bg-gradient-to-b from-slate-50 to-slate-100/80 rounded-2xl border-2 border-dashed border-slate-300 p-4 sm:p-6 flex flex-col justify-between overflow-hidden transition-all duration-500" id="visual-stage-wrapper">
+                            
+                            <!-- ステージ上部ステータスバー -->
+                            <div class="flex flex-wrap items-center justify-between gap-2 z-10">
+                                <div class="flex items-center gap-2">
+                                    <span id="stage-status-dot" class="w-3 h-3 rounded-full bg-slate-400"></span>
+                                    <span id="stage-status-title" class="font-bold text-slate-800 text-sm sm:text-base">未処理（バラバラのファイル群）</span>
+                                </div>
+                                <div id="output-filename-badge" class="hidden items-center gap-2 px-3 py-1 rounded-full bg-slate-900 text-white font-mono text-xs shadow-md">
+                                    <i class="fa-solid fa-box text-amber-400"></i>
+                                    <span id="output-filename-text">archive.tar</span>
+                                </div>
+                            </div>
+
+                            <!-- メイン・コンテナーボックス（アニメーション対象） -->
+                            <div class="my-auto py-6 flex flex-col items-center justify-center relative">
+                                
+                                <!-- 外枠パッケージコンテナ（アーカイブ時・圧縮時に出現） -->
+                                <div id="package-container" class="w-full max-w-2xl rounded-2xl p-4 sm:p-6 transition-all duration-700 border-2 border-transparent relative">
+                                    
+                                    <!-- コンテナのヘッダーラベル（パック後に表示） -->
+                                    <div id="package-header" class="hidden mb-4 pb-2 border-b border-slate-300/60 flex items-center justify-between text-xs font-mono">
+                                        <span id="package-header-label" class="font-bold flex items-center gap-2">
+                                            <i class="fa-solid fa-box-open"></i> CONTAINER
+                                        </span>
+                                        <span id="package-header-meta" class="px-2 py-0.5 rounded bg-white/80 text-slate-700">ヘッダー情報 + 連続データ</span>
+                                    </div>
+
+                                    <!-- ファイルカードが並ぶグリッド -->
+                                    <div id="files-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-3 transition-all duration-500">
+                                        <!-- JSでファイルカード群を描画 -->
+                                    </div>
+
+                                    <!-- ランダムアクセス（個別取り出し）テスト用オーバーレイ説明 -->
+                                    <div id="access-hint" class="hidden mt-4 pt-3 border-t border-slate-300/60 text-center">
+                                        <p id="access-hint-text" class="text-xs font-medium"></p>
+                                    </div>
+                                </div>
+
+                            </div>
+
+                            <!-- ステージ下部：工程解説フッター -->
+                            <div id="stage-explanation-box" class="bg-white/90 backdrop-blur rounded-xl p-3.5 border border-slate-200 shadow-sm flex items-start gap-3 z-10">
+                                <div id="stage-explanation-icon" class="w-8 h-8 rounded-lg bg-indigo-100 text-indigo-600 flex items-center justify-center shrink-0 mt-0.5">
+                                    <i class="fa-solid fa-circle-info"></i>
+                                </div>
+                                <div class="text-xs sm:text-sm text-slate-700 leading-relaxed" id="stage-explanation-text">
+                                    上の「パック＆圧縮を実行する」または「1ステップ進める」ボタンを押して、ファイルがどのようにまとめられ、圧縮されるかを確認しましょう。各ファイルカードをクリックすると「1ファイルだけ取り出す場合」の挙動もテストできます。
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 実行コマンド・ターミナルプレビュー -->
+                        <div class="bg-slate-900 rounded-2xl p-5 text-slate-200 font-mono text-xs sm:text-sm shadow-lg border border-slate-800">
+                            <div class="flex items-center justify-between pb-3 mb-3 border-b border-slate-800">
+                                <div class="flex items-center gap-2">
+                                    <span class="w-3 h-3 rounded-full bg-rose-500"></span>
+                                    <span class="w-3 h-3 rounded-full bg-amber-500"></span>
+                                    <span class="w-3 h-3 rounded-full bg-emerald-500"></span>
+                                    <span class="text-xs text-slate-300 ml-2 font-sans font-medium">Terminal — 実行されているLinuxコマンド</span>
+                                </div>
+                                <button onclick="copyCurrentCommand()" class="text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 px-3 py-1.5 rounded-lg transition flex items-center gap-1.5 font-sans font-semibold">
+                                    <i class="fa-regular fa-copy"></i>
+                                    <span>コピー</span>
+                                </button>
+                            </div>
+                            <div class="space-y-1.5 overflow-x-auto">
+                                <div class="flex items-center gap-2 text-emerald-400">
+                                    <span class="text-slate-500 select-none">$</span>
+                                    <span id="terminal-command" class="font-semibold tracking-wide">tar -cvf archive.tar report.txt deploy.sh sales_log.csv photo.jpg</span>
+                                </div>
+                                <div id="terminal-output" class="text-slate-400 text-xs leading-relaxed pl-4 border-l-2 border-slate-700">
+                                    # 待機中: 実行ボタンを押すとここに処理ログが表示されます
+                                </div>
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ==========================================
+             2. 概念の整理：アーカイブ vs 圧縮
+             ========================================== -->
+        <section id="concepts" class="scroll-mt-24 space-y-10">
+            <div class="text-center max-w-2xl mx-auto space-y-3">
+                <span class="text-xs font-bold uppercase tracking-widest text-indigo-600">Core Concepts</span>
+                <h3 class="text-2xl sm:text-3xl font-extrabold text-slate-900">概念の整理：「アーカイブ」と「圧縮」の役割の違い</h3>
+                <p class="text-sm sm:text-base text-slate-700 leading-relaxed">
+                    日常会話ではどちらも「圧縮する」と混同されがちですが、コンピュータの処理としては明確に異なる2つの工程です。
+                </p>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6 lg:gap-8">
+                
+                <!-- アーカイブ (Archiving) カード -->
+                <div class="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200 shadow-sm hover:shadow-md transition relative overflow-hidden">
+                    <div class="absolute top-0 right-0 w-32 h-32 bg-amber-500/10 rounded-bl-full pointer-events-none"></div>
+                    <div class="flex items-center gap-4 mb-6">
+                        <div class="w-14 h-14 rounded-2xl bg-amber-100 text-amber-600 flex items-center justify-center text-2xl shadow-sm shrink-0">
+                            <i class="fa-solid fa-boxes-stacked"></i>
+                        </div>
+                        <div>
+                            <div class="inline-block px-2.5 py-0.5 rounded-md bg-amber-100 text-amber-800 text-xs font-bold mb-1">Step 1: まとめる</div>
+                            <h4 class="text-xl font-bold text-slate-900">アーカイブ (Archiving)</h4>
+                            <p class="text-xs text-slate-500">代表ツール: <code class="font-mono font-bold text-amber-700">tar</code> (Tape ARchiver)</p>
+                        </div>
+                    </div>
+
+                    <!-- ビジュアル概念図 -->
+                    <div class="bg-amber-50/70 border border-amber-200/80 rounded-2xl p-4 mb-6 flex items-center justify-around">
+                        <div class="flex gap-1.5">
+                            <div class="w-9 h-11 bg-white border border-slate-300 rounded flex flex-col items-center justify-center text-[10px] font-mono shadow-sm">
+                                <i class="fa-regular fa-file text-slate-500"></i>10K
+                            </div>
+                            <div class="w-9 h-11 bg-white border border-slate-300 rounded flex flex-col items-center justify-center text-[10px] font-mono shadow-sm">
+                                <i class="fa-regular fa-file text-slate-500"></i>20K
+                            </div>
+                            <div class="w-9 h-11 bg-white border border-slate-300 rounded flex flex-col items-center justify-center text-[10px] font-mono shadow-sm">
+                                <i class="fa-regular fa-file text-slate-500"></i>30K
+                            </div>
+                        </div>
+                        <div class="flex flex-col items-center text-amber-600">
+                            <span class="text-[10px] font-bold">結合</span>
+                            <i class="fa-solid fa-arrow-right-long text-lg"></i>
+                        </div>
+                        <div class="px-3 py-2 bg-amber-500 text-white rounded-xl font-mono text-xs font-bold shadow flex items-center gap-1.5">
+                            <i class="fa-solid fa-box"></i>
+                            <span>合計 60KB</span>
+                        </div>
+                    </div>
+
+                    <ul class="space-y-3 text-sm text-slate-700">
+                        <li class="flex items-start gap-2.5">
+                            <i class="fa-solid fa-check text-amber-500 mt-1"></i>
+                            <span><strong>複数のファイルやフォルダを1つのファイルに束ねる</strong>処理です（引越しで荷物を1つのダンボール箱に詰めるイメージ）。</span>
+                        </li>
+                        <li class="flex items-start gap-2.5">
+                            <i class="fa-solid fa-check text-amber-500 mt-1"></i>
+                            <span><strong>ファイルサイズは減りません</strong>（厳密には管理用ヘッダー情報の分だけ数KB増えることもあります）。</span>
+                        </li>
+                        <li class="flex items-start gap-2.5">
+                            <i class="fa-solid fa-check text-amber-500 mt-1"></i>
+                            <span>ディレクトリ階層、更新日時、Linuxの<strong>ファイル権限（パーミッション）や所有者情報</strong>をそのまま記録・保持するのに優れています。</span>
+                        </li>
+                    </ul>
+                </div>
+
+                <!-- 圧縮 (Compression) カード -->
+                <div class="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200 shadow-sm hover:shadow-md transition relative overflow-hidden">
+                    <div class="absolute top-0 right-0 w-32 h-32 bg-indigo-500/10 rounded-bl-full pointer-events-none"></div>
+                    <div class="flex items-center gap-4 mb-6">
+                        <div class="w-14 h-14 rounded-2xl bg-indigo-100 text-indigo-600 flex items-center justify-center text-2xl shadow-sm shrink-0">
+                            <i class="fa-solid fa-Minimize"></i>
+                        </div>
+                        <div>
+                            <div class="inline-block px-2.5 py-0.5 rounded-md bg-indigo-100 text-indigo-800 text-xs font-bold mb-1">Step 2: 小さくする</div>
+                            <h4 class="text-xl font-bold text-slate-900">圧縮 (Compression)</h4>
+                            <p class="text-xs text-slate-500">代表ツール: <code class="font-mono font-bold text-indigo-700">gzip</code>, <code class="font-mono">bzip2</code>, <code class="font-mono">xz</code></p>
+                        </div>
+                    </div>
+
+                    <!-- ビジュアル概念図 -->
+                    <div class="bg-indigo-50/70 border border-indigo-200/80 rounded-2xl p-4 mb-6 flex items-center justify-around">
+                        <div class="px-3 py-2 bg-white border border-slate-300 rounded-xl font-mono text-xs font-bold shadow-sm flex items-center gap-1.5 text-slate-700">
+                            <i class="fa-solid fa-box text-amber-500"></i>
+                            <span>元データ 60KB</span>
+                        </div>
+                        <div class="flex flex-col items-center text-indigo-600">
+                            <span class="text-[10px] font-bold">アルゴリズム圧縮</span>
+                            <i class="fa-solid fa-arrow-right-long text-lg"></i>
+                        </div>
+                        <div class="px-2.5 py-1.5 bg-indigo-600 text-white rounded-lg font-mono text-xs font-bold shadow flex items-center gap-1 transform scale-90">
+                            <i class="fa-solid fa-file-zipper"></i>
+                            <span>18KB!</span>
+                        </div>
+                    </div>
+
+                    <ul class="space-y-3 text-sm text-slate-700">
+                        <li class="flex items-start gap-2.5">
+                            <i class="fa-solid fa-check text-indigo-500 mt-1"></i>
+                            <span>データの重複パターンを見つけ出し、数学的アルゴリズムによって<strong>データ容量（バイト数）を削減する</strong>処理です（布団圧縮袋で空気を抜くイメージ）。</span>
+                        </li>
+                        <li class="flex items-start gap-2.5">
+                            <i class="fa-solid fa-check text-indigo-500 mt-1"></i>
+                            <span>Linuxの <code class="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded">gzip</code> 単体は、原則として<strong>「1つのファイル」しか圧縮できません</strong>。複数のファイルをまとめる機能は持たないため、<code class="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded">tar</code> と組み合わせて使われます。</span>
+                        </li>
+                        <li class="flex items-start gap-2.5">
+                            <i class="fa-solid fa-check text-indigo-500 mt-1"></i>
+                            <span>テキストやCSV・ソースコードは劇的に小さくなりますが、すでに圧縮されている画像（JPEG/PNG）や動画（MP4）はあまり小さくなりません。</span>
+                        </li>
+                    </ul>
+                </div>
+
+            </div>
+        </section>
+
+        <!-- ==========================================
+             2.3 辞書型圧縮（LZ77 / スライド辞書）インタラクティブ・シミュレーター
+             ========================================== -->
+        <section id="lz77" class="scroll-mt-24 space-y-8">
+            <div class="text-center max-w-3xl mx-auto space-y-3">
+                <span class="text-xs font-bold uppercase tracking-widest text-cyan-600">Dictionary-Based Compression (LZ77)</span>
+                <h3 class="text-2xl sm:text-3xl font-extrabold text-slate-900">繰り返しを丸ごと置き換える！「辞書型圧縮（LZ77）」を体験</h3>
+                <p class="text-sm sm:text-base text-slate-700 leading-relaxed font-medium">
+                    ハフマン符号が「1文字ずつの出現頻度」に着目するのに対し、<strong>辞書型圧縮（LZ77方式）</strong>は<strong>「過去に登場した文字列（フレーズ）の繰り返し」</strong>を見つけ出し、<code class="font-mono bg-cyan-50 text-cyan-900 border border-cyan-300 px-1.5 py-0.5 rounded text-xs font-bold">[何文字前(距離), 何文字分(長さ)]</code> という短いポインタ（参照トークン）に置き換えます。
+                </p>
+            </div>
+
+            <div class="bg-white rounded-3xl border border-slate-200 shadow-xl overflow-hidden">
+                <!-- 入力バー＆プリセット -->
+                <div class="bg-slate-900 p-5 sm:p-6 text-white space-y-4">
+                    <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                        <div class="flex-1">
+                            <label for="lz77-input" class="block text-xs font-bold uppercase tracking-wider text-cyan-400 mb-1.5">
+                                <i class="fa-solid fa-magnifying-glass-arrow-right mr-1"></i>スライド辞書で走査するテキストを入力
+                            </label>
+                            <input
+                                id="lz77-input"
+                                type="text"
+                                maxlength="60"
+                                value="ABRACADABRA_ABRACADABRA"
+                                oninput="initLZ77Simulation()"
+                                placeholder="繰り返しを含むテキストを入力..."
+                                class="w-full px-4 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-white font-mono text-sm sm:text-base focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400"
+                            >
+                        </div>
+
+                        <!-- プリセット選択ボタン -->
+                        <div class="space-y-1.5 shrink-0">
+                            <span class="block text-[11px] text-slate-400 font-medium">おすすめプリセット（繰り返しパターン）：</span>
+                            <div class="flex flex-wrap gap-1.5">
+                                <button onclick="setLZ77Preset('ABRACADABRA_ABRACADABRA')" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-cyan-600 text-xs font-mono border border-slate-700 transition">ABRACADABRA_ABRACADABRA</button>
+                                <button onclick="setLZ77Preset('<div><span>text</span></div><div><span>')" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-cyan-600 text-xs font-mono border border-slate-700 transition">&lt;div&gt;&lt;span&gt;... (HTMLタグ)</button>
+                                <button onclick="setLZ77Preset('吾輩は猫である。名前はまだない。猫である。')" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-cyan-600 text-xs font-sans border border-slate-700 transition">吾輩は猫である...（日本語）</button>
+                                <button onclick="setLZ77Preset('COCO_COCOA_COCONUT')" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-cyan-600 text-xs font-mono border border-slate-700 transition">COCO_COCOA_COCONUT</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- コントロールバー＆スライダー -->
+                <div class="bg-slate-50 px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-4">
+                    <div class="flex items-center gap-2">
+                        <button id="btn-lz77-play" onclick="toggleLZ77AutoPlay()" class="px-4 py-2 rounded-xl font-bold text-xs sm:text-sm bg-cyan-600 hover:bg-cyan-500 text-white shadow-sm transition flex items-center gap-2">
+                            <i class="fa-solid fa-play" id="icon-lz77-play"></i>
+                            <span id="text-lz77-play">自動再生</span>
+                        </button>
+                        <button onclick="stepLZ77(1)" class="px-3.5 py-2 rounded-xl font-semibold text-xs sm:text-sm bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 transition flex items-center gap-1.5">
+                            <i class="fa-solid fa-forward-step text-cyan-600"></i>
+                            <span>1トークン進める</span>
+                        </button>
+                        <button onclick="stepLZ77(-1)" class="px-3 py-2 rounded-xl font-semibold text-xs sm:text-sm bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 transition" title="1ステップ戻る">
+                            <i class="fa-solid fa-backward-step text-slate-500"></i>
+                        </button>
+                        <button onclick="resetLZ77()" class="px-3 py-2 rounded-xl font-semibold text-xs sm:text-sm bg-white border border-slate-300 hover:bg-rose-50 hover:text-rose-600 text-slate-600 transition flex items-center gap-1">
+                            <i class="fa-solid fa-rotate-left"></i>
+                            <span class="hidden sm:inline">最初へ</span>
+                        </button>
+                    </div>
+
+                    <!-- ステップスライダー -->
+                    <div class="flex items-center gap-3 flex-1 max-w-md">
+                        <span class="text-xs font-bold text-slate-500 whitespace-nowrap">走査ステップ:</span>
+                        <input
+                            id="lz77-slider"
+                            type="range"
+                            min="0"
+                            max="10"
+                            value="0"
+                            oninput="jumpLZ77Step(this.value)"
+                            class="w-full accent-cyan-600 cursor-pointer"
+                        >
+                        <span id="lz77-step-counter" class="font-mono text-xs font-bold px-2.5 py-1 rounded-lg bg-slate-200 text-slate-800 whitespace-nowrap">0 / 10</span>
+                    </div>
+                </div>
+
+                <!-- スライディングウィンドウ可視化ステージ -->
+                <div class="p-5 sm:p-8 space-y-6">
+                    <!-- 凡例ヘッダー -->
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                        <h4 class="font-bold text-slate-900 text-sm sm:text-base flex items-center gap-2">
+                            <span class="w-6 h-6 rounded-lg bg-cyan-100 text-cyan-800 flex items-center justify-center text-xs font-bold">1</span>
+                            スライディングウィンドウ（検索バッファ＝辞書 ／ 先行バッファ）の動き
+                        </h4>
+                        <div class="flex flex-wrap items-center gap-3 text-xs">
+                            <span class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-300 text-emerald-800 font-semibold">
+                                <span class="w-2.5 h-2.5 rounded-sm bg-emerald-500"></span>検索バッファ（過去の文字列＝辞書）
+                            </span>
+                            <span class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-300 text-amber-800 font-semibold">
+                                <span class="w-2.5 h-2.5 rounded-sm bg-amber-500"></span>現在の一致判定（先行バッファ）
+                            </span>
+                            <span class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-cyan-50 border border-cyan-300 text-cyan-800 font-semibold">
+                                <i class="fa-solid fa-link text-cyan-600"></i>一致した辞書内の参照元
+                            </span>
+                        </div>
+                    </div>
+
+                    <!-- 文字列テープ＆ポインタ表示ボックス -->
+                    <div class="bg-slate-900 rounded-2xl p-5 sm:p-6 text-white space-y-4 shadow-inner overflow-x-auto">
+                        <!-- 現在のマッチ解説バナー -->
+                        <div id="lz77-Action-Banner" class="min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-800/90 border border-slate-700 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
+                            <!-- JSで現在ステップの判定内容を更新 -->
+                        </div>
+
+                        <!-- テープ本体 -->
+                        <div id="lz77-tape-container" class="py-3 flex flex-wrap gap-1.5 items-center">
+                            <!-- JSで各文字セルを描画 -->
+                        </div>
+                    </div>
+
+                    <!-- 生成されたトークン列（出力ストリーム）＆サイズ集計 -->
+                    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start pt-4">
+                        <div class="lg:col-span-8 space-y-4">
+                            <div class="flex items-center justify-between">
+                                <h4 class="font-bold text-slate-900 text-sm sm:text-base flex items-center gap-2">
+                                    <span class="w-6 h-6 rounded-lg bg-cyan-100 text-cyan-800 flex items-center justify-center text-xs font-bold">2</span>
+                                    出力トークン・ストリーム（生文字 と <code class="font-mono text-xs text-cyan-700 font-bold">[距離, 長さ]</code> ポインタ）
+                                </h4>
+                                <span class="text-xs text-slate-500 font-medium">トークンをクリックでジャンプ</span>
+                            </div>
+                            <div id="lz77-tokens-stream" class="p-4 rounded-2xl bg-slate-50 border border-slate-200 min-h-[96px] flex flex-wrap gap-2 items-center">
+                                <!-- JSでトークン群を描画 -->
+                            </div>
+                        </div>
+
+                        <!-- 辞書圧縮効果サマリーカード -->
+                        <div class="lg:col-span-4 bg-gradient-to-br from-slate-900 to-slate-800 text-white rounded-2xl p-5 space-y-3 shadow-md">
+                            <div class="flex items-center justify-between text-xs">
+                                <span class="text-cyan-400 font-bold uppercase tracking-wider">LZ77 圧縮結果</span>
+                                <span id="lz77-reduction-badge" class="px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 font-mono font-bold">-0%</span>
+                            </div>
+                            <div class="grid grid-cols-2 gap-3 pt-1">
+                                <div class="bg-slate-800/80 p-3 rounded-xl border border-slate-700">
+                                    <div class="text-[11px] text-slate-400">元の文字数</div>
+                                    <div id="lz77-orig-stat" class="font-mono text-lg font-bold text-slate-200 mt-0.5">23 文字</div>
+                                </div>
+                                <div class="bg-cyan-950/60 p-3 rounded-xl border border-cyan-700/60">
+                                    <div class="text-[11px] text-cyan-300">置換後の要素数</div>
+                                    <div id="lz77-comp-stat" class="font-mono text-lg font-bold text-cyan-300 mt-0.5">13 トークン</div>
+                                </div>
+                            </div>
+                            <p id="lz77-stat-detail" class="text-xs text-slate-300 leading-relaxed pt-1">
+                                <!-- JSで詳細更新 -->
+                            </p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- LZ77 注記（コールアウトスタイル） -->
+        <div class="relative overflow-hidden rounded-r-xl border-l-4 border-l-cyan-500 border-y border-r border-cyan-200 bg-cyan-50 p-5 sm:p-6 text-sm shadow-md mx-auto max-w-4xl">
+            <i class="fa-solid fa-triangle-exclamation absolute -bottom-4 -right-4 text-8xl text-cyan-100/50 pointer-events-none"></i>
+            <div class="flex items-start gap-4 relative z-10">
+                <div class="mt-0.5 shrink-0 w-8 h-8 rounded-full bg-cyan-200 flex items-center justify-center text-cyan-700">
+                    <i class="fa-solid fa-triangle-exclamation text-lg"></i>
+                </div>
+                <div class="leading-relaxed text-cyan-900 pt-1">
+                    <strong class="text-cyan-950">注記:</strong> LZ77シミュレーターは考え方を示す簡易モデルです。検索窓、最小一致長、最大一致長、トークン表現を単純化しており、実際のDEFLATE実装とは一致しません。「文字数」と「トークン数」の比較も実バイト数や実圧縮率を示すものではありません。
+                </div>
+            </div>
+        </div>
+
+        <!-- ==========================================
+             2.5 ハフマン符号化 インタラクティブ・シミュレーター
+             ========================================== -->
+        <section id="huffman" class="scroll-mt-24 space-y-8">
+            <div class="text-center max-w-3xl mx-auto space-y-3">
+                <span class="text-xs font-bold uppercase tracking-widest text-violet-600">Core Compression Algorithm</span>
+                <h3 class="text-2xl sm:text-3xl font-extrabold text-slate-900">なぜデータが小さくなる？「ハフマン符号化」を体験</h3>
+                <p class="text-sm sm:text-base text-slate-700 leading-relaxed font-medium">
+                    <code class="font-mono bg-slate-200 px-1.5 py-0.5 rounded text-xs font-bold">gzip</code> や <code class="font-mono bg-slate-200 px-1.5 py-0.5 rounded text-xs font-bold">zip</code> の内部（DEFLATEアルゴリズム）で使われている中心技術が<strong>「ハフマン符号化（Huffman Coding）」</strong>です。<br class="hidden sm:inline">
+                    <strong>「よく出現するシンボルには短いビット列を、出現頻度の低いシンボルには長いビット列を割り当てる」</strong>ことで、符号化後のビット数を削減します。
+                </p>
+            </div>
+
+            <div class="bg-white rounded-3xl border border-slate-200 shadow-xl overflow-hidden">
+                <!-- 入力バー＆プリセット -->
+                <div class="bg-slate-900 p-5 sm:p-6 text-white space-y-4">
+                    <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                        <div class="flex-1">
+                            <label for="huffman-input" class="block text-xs font-bold uppercase tracking-wider text-violet-400 mb-1.5">
+                                <i class="fa-solid fa-keyboard mr-1"></i>圧縮したいテキストを入力（リアルタイム解析）
+                            </label>
+                            <input
+                                id="huffman-input"
+                                type="text"
+                                maxlength="40"
+                                value="ABRACADABRA"
+                                oninput="updateHuffman()"
+                                placeholder="文字を入力してください..."
+                                class="w-full px-4 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-white font-mono text-base focus:outline-none focus:border-violet-400 focus:ring-1 focus:ring-violet-400"
+                            >
+                        </div>
+
+                        <!-- プリセット選択ボタン -->
+                        <div class="space-y-1.5 shrink-0">
+                            <span class="block text-[11px] text-slate-400 font-medium">おすすめプリセット：</span>
+                            <div class="flex flex-wrap gap-1.5">
+                                <button onclick="setHuffmanPreset('ABRACADABRA')" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-violet-600 text-xs font-mono border border-slate-700 transition">ABRACADABRA</button>
+                                <button onclick="setHuffmanPreset('AAAAABBBCCD')" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-violet-600 text-xs font-mono border border-slate-700 transition">AAAAABBBCCD (偏り大)</button>
+                                <button onclick="setHuffmanPreset('吾輩は猫である猫である')" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-violet-600 text-xs font-sans border border-slate-700 transition">吾輩は猫である猫である</button>
+                                <button onclick="setHuffmanPreset('ABCDEFGH')" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-rose-600 text-xs font-mono border border-slate-700 transition">ABCDEFGH (偏りなし)</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- メイン解析グリッド -->
+                <div class="p-5 sm:p-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+                    
+                    <!-- 左：文字の出現頻度＆割り当てられたハフマン符号表（5カラム） -->
+                    <div class="lg:col-span-5 space-y-4">
+                        <div class="flex items-center justify-between">
+                            <h4 class="font-bold text-slate-900 text-sm sm:text-base flex items-center gap-2">
+                                <span class="w-6 h-6 rounded-lg bg-violet-100 text-violet-700 flex items-center justify-center text-xs font-bold">1</span>
+                                文字の出現頻度と割り当てビット
+                            </h4>
+                            <span id="huffman-char-count" class="text-xs font-mono font-bold text-slate-600">11 chars</span>
+                        </div>
+                        <p class="text-sm text-slate-600 font-medium">
+                            出現回数が多い文字ほど<strong>短いビット（0や1の組み合わせ）</strong>が割り当てられます。文字にカーソルを合わせると右のツリーとビット列がハイライトされます。
+                        </p>
+
+                        <!-- 頻度テーブル -->
+                        <div id="huffman-freq-list" class="space-y-2 max-h-[340px] overflow-y-auto pr-1">
+                            <!-- JSで描画 -->
+                        </div>
+                    </div>
+
+                    <!-- 右：ハフマン木（二分木）ビジュアルSVG描画（7カラム） -->
+                    <div class="lg:col-span-7 space-y-4">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <h4 class="font-bold text-slate-900 text-sm sm:text-base flex items-center gap-2">
+                                <span class="w-6 h-6 rounded-lg bg-violet-100 text-violet-700 flex items-center justify-center text-xs font-bold">2</span>
+                                ハフマン木（二分木）の自動構築
+                            </h4>
+                            <div class="flex items-center gap-3 text-xs">
+                                <span class="flex items-center gap-1 text-sky-600 font-mono font-bold"><span class="w-2.5 h-2.5 rounded-full bg-sky-500"></span>左の枝 = 0</span>
+                                <span class="flex items-center gap-1 text-amber-600 font-mono font-bold"><span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span>右の枝 = 1</span>
+                            </div>
+                        </div>
+                        <p class="text-xs text-slate-500">
+                            頻度の少ない文字同士を下から合体させてツリーを作ります。<strong>頂点（Root）から文字（葉）まで辿った「0」と「1」の道のり</strong>が、その文字の圧縮コードになります。
+                        </p>
+
+                        <!-- SVGツリーキャンバス -->
+                        <div class="bg-slate-900 rounded-2xl p-3 border border-slate-800 shadow-inner overflow-x-auto">
+                            <div id="huffman-tree-container" class="min-w-[520px] h-[300px] flex items-center justify-center">
+                                <!-- JSでSVGツリーを動的生成 -->
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+
+                <!-- 下部：固定長ビット vs ハフマン可変長ビットの比較＆圧縮率メーター -->
+                <div class="bg-slate-50 p-5 sm:p-8 border-t border-slate-200 space-y-6">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <h4 class="font-bold text-slate-900 text-sm sm:text-base flex items-center gap-2">
+                            <span class="w-6 h-6 rounded-lg bg-violet-100 text-violet-700 flex items-center justify-center text-xs font-bold">3</span>
+                            通常のデータ（固定長ビット）vs ハフマン符号（可変長ビット）比較
+                        </h4>
+                        <div id="huffman-saving-badge" class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-violet-600 text-white font-bold text-xs sm:text-sm shadow">
+                            <!-- JSで更新 -->
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <!-- 圧縮前：固定長ビット列 -->
+                        <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-2.5">
+                            <div class="flex items-center justify-between text-xs">
+                                <span class="font-bold text-slate-700"><i class="fa-regular fa-file-lines mr-1 text-slate-400"></i>圧縮前：固定長エンコード (1文字 = 8 bit換算)</span>
+                                <span id="huffman-orig-bits-label" class="font-mono font-bold text-slate-600">88 bits</span>
+                            </div>
+                            <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                                <div class="h-full bg-slate-400 rounded-full" style="width: 100%"></div>
+                            </div>
+                            <div id="huffman-orig-bitstream" class="p-3 bg-slate-50 rounded-xl border border-slate-200 font-mono text-[11px] leading-relaxed text-slate-500 break-all max-h-28 overflow-y-auto">
+                                <!-- JSで描画 -->
+                            </div>
+                        </div>
+
+                        <!-- 圧縮後：ハフマンビット列 -->
+                        <div class="bg-white rounded-2xl p-4 border-2 border-violet-400 shadow-sm space-y-2.5">
+                            <div class="flex items-center justify-between text-xs">
+                                <span class="font-bold text-violet-900"><i class="fa-solid fa-bolt mr-1 text-violet-600"></i>圧縮後：ハフマン可変長ビット列</span>
+                                <span id="huffman-comp-bits-label" class="font-mono font-bold text-violet-700">23 bits</span>
+                            </div>
+                            <div class="w-full h-2.5 bg-violet-100 rounded-full overflow-hidden">
+                                <div id="huffman-comp-bar" class="h-full bg-gradient-to-r from-violet-600 to-indigo-500 rounded-full transition-all duration-500" style="width: 26%"></div>
+                            </div>
+                            <div id="huffman-comp-bitstream" class="p-3 bg-violet-50/50 rounded-xl border border-violet-200 font-mono text-[11px] leading-relaxed break-all max-h-28 overflow-y-auto flex flex-wrap gap-1">
+                                <!-- JSで描画 -->
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ハフマン符号 注記（コールアウトスタイル） -->
+        <div class="relative overflow-hidden rounded-r-xl border-l-4 border-l-violet-500 border-y border-r border-violet-200 bg-violet-50 p-5 sm:p-6 text-sm shadow-md mx-auto max-w-4xl">
+            <i class="fa-solid fa-triangle-exclamation absolute -bottom-4 -right-4 text-8xl text-violet-100/50 pointer-events-none"></i>
+            <div class="flex items-start gap-4 relative z-10">
+                <div class="mt-0.5 shrink-0 w-8 h-8 rounded-full bg-violet-200 flex items-center justify-center text-violet-700">
+                    <i class="fa-solid fa-triangle-exclamation text-lg"></i>
+                </div>
+                <div class="leading-relaxed text-violet-900 pt-1">
+                    <strong class="text-violet-950">注記:</strong> 「1シンボル = 8 bit」は説明用の仮定です。日本語をUTF-8で保存した場合など、実際の文字コード上のバイト数とは異なります。符号表やブロックヘッダー等のオーバーヘッドを含まないため、表示値は理論上の符号ビット数であり、実ファイルサイズではありません。
+                </div>
+            </div>
+        </div>
+
+        <!-- ==========================================
+             2.6 DEFLATE 統合パイプライン（LZ77 ＋ ハフマン符号化の2段ロケット）
+             ========================================== -->
+        <section id="deflate-pipeline" class="scroll-mt-24 space-y-8">
+            <div class="bg-gradient-to-br from-indigo-950 via-slate-900 to-violet-950 text-white rounded-3xl p-6 sm:p-8 lg:p-10 shadow-2xl border border-indigo-800/60 space-y-8">
+                <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-indigo-800/60 pb-6">
+                    <div class="space-y-2 max-w-2xl">
+                        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-300 text-xs font-bold">
+                            <i class="fa-solid fa-rocket"></i> gzip と zip の心臓部「DEFLATE アルゴリズム」
+                        </div>
+                        <h3 class="text-2xl sm:text-3xl font-extrabold tracking-tight">
+                            なぜ2つ組み合わせる？「辞書型(LZ77) × ハフマン符号化」の2段ロケット
+                        </h3>
+                        <p class="text-xs sm:text-sm text-indigo-200 leading-relaxed">
+                            実際の <code class="font-mono bg-white/10 px-1.5 py-0.5 rounded">gzip</code> や <code class="font-mono bg-white/10 px-1.5 py-0.5 rounded">zip</code> は、<strong>第1段階で「LZ77（スライド辞書）」によって繰り返しフレーズを <code class="font-mono">[距離, 長さ]</code> に置き換え、第2段階でその結果を「ハフマン符号化」でビット短縮する</strong>という2段構え（DEFLATE方式）で究極の圧縮率を実現しています。
+                        </p>
+                    </div>
+                    <div class="bg-slate-900/90 p-4 rounded-2xl border border-indigo-700/50 shrink-0 text-xs space-y-1.5">
+                        <div class="text-indigo-300 font-bold"><i class="fa-solid fa-sliders mr-1"></i>現在のLZ77入力テキストで比較中：</div>
+                        <div id="deflate-current-sample" class="font-mono text-cyan-300 truncate max-w-[260px]">"ABRACADABRA_ABRACADABRA"</div>
+                    </div>
+                </div>
+
+                <!-- 4段階比較バーチャート -->
+                <div class="grid grid-cols-1 md:grid-cols-4 gap-4" id="deflate-comparison-cards">
+                    <!-- JSで生データ / ハフマン単体 / LZ77単体 / DEFLATE統合 の4カードを動的描画 -->
+                </div>
+
+                <!-- 重要コラム：なぜ tar.gz は zip より小さくなることがあるのか？（ソリッド圧縮とスライド辞書の関係） -->
+                <div class="bg-white/5 backdrop-blur rounded-2xl p-5 sm:p-6 border border-white/10 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+                    <div class="lg:col-span-7 space-y-2.5">
+                        <div class="inline-flex items-center gap-1.5 text-amber-300 text-xs font-bold uppercase tracking-wider">
+                            <i class="fa-solid fa-lightbulb"></i> アーカイブ構造と「スライド辞書」の深い関係
+                        </div>
+                        <h4 class="text-base sm:text-lg font-bold text-white">
+                            なぜ同じファイル群でも <code class="font-mono text-indigo-300">tar.gz</code> の方が <code class="font-mono text-emerald-300">zip</code> より小さくなるのか？
+                        </h4>
+                        <p class="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                            <code class="font-mono text-emerald-300">zip</code> はファイルを1つずつ個別に圧縮するため、<strong>ファイルが変わるたびにLZ77の「辞書（検索バッファ）」が毎回リセット</strong>されます。<br>
+                            一方、<code class="font-mono text-indigo-300">tar.gz</code> は先に全ファイルを1本のテープに結合してから <code class="font-mono">gzip</code> をかけるため、<strong>「File 1 に出た文字列」を「File 2 や File 3 の圧縮時の辞書」としてそのまま流用（ファイル横断参照）できます！</strong>これが多数のソースコードやHTML・設定ファイルをまとめた時に <code class="font-mono">tar.gz</code> が圧倒的に小さくなる理由です。
+                        </p>
+                    </div>
+
+                    <!-- 視覚比較図（ZIPの辞書リセット vs tar.gzの辞書共有） -->
+                    <div class="lg:col-span-5 space-y-4 text-xs font-mono">
+                        <div class="p-4 rounded-xl bg-slate-900/90 border border-emerald-500/40 space-y-2.5">
+                            <div class="flex items-center justify-between text-emerald-400 font-sans font-bold">
+                                <span><i class="fa-solid fa-file-zipper mr-1"></i>zip（個別圧縮：辞書が分断）</span>
+                                <span class="text-[10px] px-2 py-0.5 rounded bg-emerald-950 text-emerald-300">ファイル間で参照不可</span>
+                            </div>
+                            <div class="flex items-center gap-1.5 text-xs">
+                                <span class="px-2 py-1.5 rounded bg-emerald-950/80 border border-emerald-700 text-emerald-200 flex-1 text-center font-bold">File1: "HEADER_A"</span>
+                                <span class="text-rose-400 font-sans font-bold px-1 text-sm">✕壁✕</span>
+                                <span class="px-2 py-1.5 rounded bg-emerald-950/80 border border-emerald-700 text-emerald-200 flex-1 text-center font-bold">File2: "HEADER_A"</span>
+                            </div>
+                        </div>
+
+                        <div class="p-4 rounded-xl bg-slate-900/90 border border-indigo-400 space-y-2.5">
+                            <div class="flex items-center justify-between text-indigo-300 font-sans font-bold">
+                                <span><i class="fa-solid fa-boxes-packing mr-1"></i>tar.gz（ソリッド圧縮：辞書を共有）</span>
+                                <span class="text-[10px] px-2 py-0.5 rounded bg-indigo-900 text-indigo-200">ファイル横断で辞書参照◎</span>
+                            </div>
+                            <div class="flex items-center gap-1.5 text-xs">
+                                <span class="px-2 py-1.5 rounded bg-indigo-950/80 border border-indigo-600 text-indigo-200 flex-1 text-center font-bold">File1: "HEADER_A"</span>
+                                <span class="text-cyan-400 font-bold"><i class="fa-solid fa-arrow-left-long"></i>参照</span>
+                                <span class="px-2 py-1.5 rounded bg-cyan-950 border border-cyan-400 text-cyan-300 font-bold flex-1 text-center">[距離, 長さ] に置換!</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ==========================================
+             2.8 暗号化（Encryption）の仕組みと圧縮順序・構造比較
+             ========================================== -->
+        <section id="encryption" class="scroll-mt-24 space-y-10">
+            <div class="text-center max-w-3xl mx-auto space-y-3">
+                <span class="text-xs font-bold uppercase tracking-widest text-rose-600">Encryption &amp; Security Architecture</span>
+                <h3 class="text-2xl sm:text-3xl font-extrabold text-slate-900">暗号化の鉄則と「ZIP暗号化 vs tar.gz暗号化」の決定的な違い</h3>
+                <p class="text-sm sm:text-base text-slate-700 leading-relaxed font-medium">
+                    アーカイブにパスワードをかける際、<strong>「圧縮と暗号化の順番」</strong>と<strong>「ファイル名を隠せるかどうか」</strong>の2つを理解しておくことがセキュリティ上極めて重要です。
+                </p>
+            </div>
+
+            <!-- 実験1：なぜ「圧縮 ➔ 暗号化」の順番でなければならないのか？ -->
+            <div class="bg-white rounded-3xl border border-slate-200 shadow-lg overflow-hidden">
+                <div class="bg-gradient-to-r from-slate-900 to-slate-800 p-5 sm:p-6 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div>
+                        <span class="text-[11px] font-mono uppercase px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/30">Interactive Experiment</span>
+                        <h4 class="text-lg sm:text-xl font-bold mt-1 flex items-center gap-2">
+                            <i class="fa-solid fa-flask text-rose-400"></i>
+                            実験：なぜ「圧縮してから暗号化」しないとダメなのか？
+                        </h4>
+                    </div>
+                    <!-- 順序切り替えスイッチ -->
+                    <div class="flex bg-slate-950 p-1.5 rounded-2xl border border-slate-700 shrink-0">
+                        <button id="btn-order-correct" onclick="setEncryptionOrder('compress-first')" class="px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 bg-emerald-600 text-white shadow">
+                            <i class="fa-solid fa-circle-check"></i>
+                            <span>正解: 圧縮 ➔ 暗号化</span>
+                        </button>
+                        <button id="btn-order-wrong" onclick="setEncryptionOrder('encrypt-first')" class="px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 text-slate-400 hover:text-white">
+                            <i class="fa-solid fa-triangle-exclamation"></i>
+                            <span>間違い: 暗号化 ➔ 圧縮</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="p-6 sm:p-8 space-y-6">
+                    <!-- 3ステップ・パイプライン可視化 -->
+                    <div id="enc-order-pipeline" class="grid grid-cols-1 md:grid-cols-3 gap-4 items-stretch">
+                        <!-- JSでパイプラインカードを動的描画 -->
+                    </div>
+
+                    <!-- 理由の解説ボックス -->
+                    <div id="enc-order-explanation" class="rounded-2xl p-4 sm:p-5 border flex items-start gap-3.5">
+                        <!-- JSで解説を更新 -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- 実験2：ZIPの暗号化 vs tar.gz+GPG暗号化「ハッカー視点スキャナー」 -->
+            <div class="bg-white rounded-3xl border border-slate-200 shadow-lg overflow-hidden">
+                <div class="p-6 sm:p-8 border-b border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-4 bg-slate-50">
+                    <div>
+                        <div class="inline-flex items-center gap-1.5 text-xs font-bold text-rose-600 mb-1">
+                            <i class="fa-solid fa-user-secret"></i> メタデータ漏洩の視覚比較
+                        </div>
+                        <h4 class="text-lg sm:text-xl font-bold text-slate-900">
+                            パスワード無しで中身を覗くとどう見える？（透過X線スキャナー）
+                        </h4>
+                        <p class="text-xs text-slate-600 mt-0.5">
+                            パスワードを知らない第三者がファイルを受け取ったとき、<strong>「中にどんなファイル名が入っているか」</strong>が見えるかどうかの違いを比較します。
+                        </p>
+                    </div>
+
+                    <!-- X線（ハッカー視点）トグルボタン -->
+                    <button id="btn-xray-toggle" onclick="toggleXrayView()" class="px-5 py-3 rounded-2xl font-bold text-xs sm:text-sm bg-slate-900 text-white hover:bg-rose-600 transition shadow-md flex items-center justify-center gap-2 shrink-0">
+                        <i class="fa-solid fa-eye text-amber-400" id="xray-icon"></i>
+                        <span id="xray-btn-text">パスワード無しで内部をスキャンする</span>
+                    </button>
+                </div>
+
+                <div class="p-6 sm:p-8 grid grid-cols-1 lg:grid-cols-2 gap-8">
+                    
+                    <!-- 左：パスワード付きZIP (zip -e) -->
+                    <div class="rounded-2xl border-2 border-emerald-300 bg-emerald-50/30 p-5 space-y-4 flex flex-col justify-between">
+                        <div class="space-y-3">
+                            <div class="flex items-center justify-between">
+                                <span class="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-mono text-xs font-bold flex items-center gap-1.5">
+                                    <i class="fa-solid fa-file-zipper"></i> secret.zip (パスワード付)
+                                </span>
+                                <span class="text-xs font-bold text-amber-700 bg-amber-100 px-2.5 py-0.5 rounded-full border border-amber-300">
+                                    個別暗号化 ＋ 平文インデックス
+                                </span>
+                            </div>
+                            <p class="text-xs text-slate-600 leading-relaxed">
+                                ZIPは利便性（一覧表示や個別解凍）を優先するため、<strong>各ファイルのデータ本体だけを暗号化し、目次（ファイル名・サイズ・タイムスタンプ）は暗号化せずにそのまま保存</strong>します。
+                            </p>
+
+                            <!-- 内部構造ビュー -->
+                            <div id="zip-xray-box" class="bg-white rounded-xl p-4 border border-emerald-200 space-y-2.5 transition-all">
+                                <!-- JSで描画 -->
+                            </div>
+                        </div>
+
+                        <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-2">
+                            <i class="fa-solid fa-triangle-exclamation text-amber-600 mt-0.5 shrink-0"></i>
+                            <div>
+                                <strong>注意点:</strong> パスワードが無くても <code class="font-mono bg-amber-100 px-1 rounded">unzip -l secret.zip</code> を実行するだけで、「M&amp;A買収計画.pdf」や「給与リスト.xlsx」といった<strong>機密ファイル名そのものは第三者に丸見え</strong>になります。
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 右：tar.gz + GPG/OpenSSL 全体暗号化 -->
+                    <div class="rounded-2xl border-2 border-indigo-400 bg-indigo-50/30 p-5 space-y-4 flex flex-col justify-between">
+                        <div class="space-y-3">
+                            <div class="flex items-center justify-between">
+                                <span class="px-2.5 py-1 rounded-lg bg-indigo-600 text-white font-mono text-xs font-bold flex items-center gap-1.5">
+                                    <i class="fa-solid fa-shield-halved"></i> secret.tar.gz.gpg
+                                </span>
+                                <span class="text-xs font-bold text-indigo-700 bg-indigo-100 px-2.5 py-0.5 rounded-full border border-indigo-300">
+                                    コンテナ丸ごと全体暗号化
+                                </span>
+                            </div>
+                            <p class="text-xs text-slate-600 leading-relaxed">
+                                <code class="font-mono text-xs">tar</code> でまとめ、<code class="font-mono text-xs">gzip</code> で圧縮した後の「1つの塊」に対して、外側からGPGやOpenSSL（AES-256）で丸ごと暗号化をかける方式です。
+                            </p>
+
+                            <!-- 内部構造ビュー -->
+                            <div id="targz-xray-box" class="bg-white rounded-xl p-4 border border-indigo-200 space-y-2.5 transition-all">
+                                <!-- JSで描画 -->
+                            </div>
+                        </div>
+
+                        <div class="p-3 rounded-xl bg-indigo-50 border border-indigo-200 text-xs text-indigo-950 flex items-start gap-2">
+                            <i class="fa-solid fa-circle-check text-indigo-600 mt-0.5 shrink-0"></i>
+                            <div>
+                                <strong>完全秘匿:</strong> パスワードで復号しない限り、外側の <code class="font-mono bg-indigo-100 px-1 rounded">tar</code> ヘッダーすら読めないため、<strong>何個のファイルが入っているか・どんなファイル名かも一切漏洩しません</strong>（7-Zipの「ヘッダー暗号化」もこれと同じ仕組みです）。
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+        </section>
+
+        <!-- ==========================================
+             3. tar / tar.gz / zip の内部構造と特徴の徹底比較
+             ========================================== -->
+        <section id="comparison" class="scroll-mt-24 space-y-10">
+            <div class="text-center max-w-3xl mx-auto space-y-3">
+                <span class="text-xs font-bold uppercase tracking-widest text-emerald-600">Architecture &amp; Mechanism</span>
+                <h3 class="text-2xl sm:text-3xl font-extrabold text-slate-900">tar・tar.gz・zip の仕組みと特徴比較</h3>
+                <p class="text-sm sm:text-base text-slate-700 font-medium">
+                    特に重要なのが<strong>「tar.gz（まとめてから全体を圧縮）」</strong>と<strong>「zip（1つずつ圧縮してからまとめる）」</strong>の構造的な違いです。
+                </p>
+            </div>
+
+            <!-- 3カラム詳細カード -->
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                
+                <!-- 1. tar の解説 -->
+                <div class="bg-white rounded-3xl border-2 border-amber-200 shadow-sm flex flex-col justify-between overflow-hidden">
+                    <div>
+                        <div class="bg-amber-500 text-white p-5 flex items-center justify-between">
+                            <div>
+                                <span class="text-[11px] font-mono uppercase bg-amber-700/40 px-2 py-0.5 rounded">Tape Archiver</span>
+                                <h4 class="text-2xl font-extrabold mt-1">.tar</h4>
+                            </div>
+                            <i class="fa-solid fa-tape text-3xl opacity-80"></i>
+                        </div>
+                        <div class="p-6 space-y-5">
+                            <div>
+                                <div class="text-xs font-bold text-slate-400 uppercase mb-2">処理フロー（1段階：結合のみ）</div>
+                                <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 flex items-center justify-center gap-2 text-xs font-semibold text-slate-700">
+                                    <span class="px-2 py-1 bg-white rounded border">複数ファイル</span>
+                                    <i class="fa-solid fa-arrow-right text-amber-500"></i>
+                                    <span class="px-2.5 py-1 bg-amber-100 text-amber-900 rounded border border-amber-300 font-mono">archive.tar</span>
+                                </div>
+                            </div>
+
+                            <div class="space-y-2.5 text-sm text-slate-600">
+                                <div class="flex items-start gap-2">
+                                    <i class="fa-solid fa-circle-check text-amber-500 mt-1 shrink-0"></i>
+                                    <span><strong>Linux/Unixの標準フォーマット:</strong> 磁気テープへのバックアップ用途として誕生し、現在もサーバー管理の基礎。</span>
+                                </div>
+                                <div class="flex items-start gap-2">
+                                    <i class="fa-solid fa-circle-check text-amber-500 mt-1 shrink-0"></i>
+                                    <span><strong>メタデータの完全保持:</strong> <code class="font-mono text-xs bg-slate-100 px-1">chmod 755</code> などの実行権限や所有者・シンボリックリンクをそのまま保存。</span>
+                                </div>
+                                <div class="flex items-start gap-2">
+                                    <i class="fa-solid fa-triangle-exclamation text-rose-500 mt-1 shrink-0"></i>
+                                    <span><strong>単体では圧縮しない:</strong> サイズは元ファイルの合計と同じですが、CPU負荷が極めて低く高速に結合できます。</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="px-6 py-4 bg-amber-50/60 border-t border-amber-100 text-xs text-amber-900">
+                        <strong>主な用途:</strong> Dockerイメージの内部レイヤー保存、高速なローカルバックアップ、ストリーム転送。
+                    </div>
+                </div>
+
+                <!-- 2. tar.gz の解説 -->
+                <div class="bg-white rounded-3xl border-2 border-indigo-400 shadow-md flex flex-col justify-between overflow-hidden relative">
+                    <div class="bg-indigo-600 text-white p-5 flex items-center justify-between">
+                        <div>
+                            <span class="text-[11px] font-mono uppercase bg-indigo-900/40 px-2 py-0.5 rounded">2-Step Solid Archive</span>
+                            <h4 class="text-2xl font-extrabold mt-1">.tar.gz <span class="text-sm font-normal opacity-80">(.tgz)</span></h4>
+                        </div>
+                        <i class="fa-solid fa-boxes-packing text-3xl opacity-80"></i>
+                    </div>
+                    <div class="p-6 space-y-5">
+                        <div>
+                            <div class="text-xs font-bold text-slate-400 uppercase mb-2">処理フロー（2段階：結合 ➔ 全体圧縮）</div>
+                            <div class="bg-indigo-50/50 p-3 rounded-xl border border-indigo-200 flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-700 flex-wrap">
+                                <span class="px-2 py-1 bg-white rounded border">ファイル群</span>
+                                <i class="fa-solid fa-arrow-right text-amber-500"></i>
+                                <span class="px-2 py-1 bg-amber-100 text-amber-900 rounded border border-amber-300 font-mono">.tar</span>
+                                <i class="fa-solid fa-arrow-right text-indigo-600"></i>
+                                <span class="px-2 py-1 bg-indigo-600 text-white rounded font-mono">.tar.gz</span>
+                            </div>
+                        </div>
+
+                        <div class="space-y-2.5 text-sm text-slate-600">
+                            <div class="flex items-start gap-2">
+                                <i class="fa-solid fa-circle-check text-indigo-600 mt-1 shrink-0"></i>
+                                <span><strong>UNIX哲学「1つのツールは1つの仕事を」:</strong> <code class="font-mono text-xs bg-slate-100 px-1">tar</code> で1つに束ねてから、<code class="font-mono text-xs bg-slate-100 px-1">gzip</code> で丸ごと圧縮する2段階方式。</span>
+                            </div>
+                            <div class="flex items-start gap-2">
+                                <i class="fa-solid fa-circle-check text-indigo-600 mt-1 shrink-0"></i>
+                                <span><strong>高い圧縮効率（ソリッド圧縮効果）:</strong> 複数ファイルをまたいだ重複文字列もまとめて圧縮できるため、小さなテキストファイルが大量にある場合にzipより小さくなります。</span>
+                            </div>
+                            <div class="flex items-start gap-2">
+                                <i class="fa-solid fa-triangle-exclamation text-rose-500 mt-1 shrink-0"></i>
+                                <span><strong>個別取り出しが苦手:</strong> 外側全体が1つのgzipで包まれているため、中の1ファイルだけを取り出す場合でも、先頭から順次解凍（展開）する必要があります。</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="px-6 py-4 bg-indigo-50/70 border-t border-indigo-100 text-xs text-indigo-950">
+                        <strong>主な用途:</strong> ソースコード配布、Linuxパッケージ、npmパッケージ内部、サーバーログの長期保管。
+                    </div>
+                </div>
+
+                <!-- 3. zip の解説 -->
+                <div class="bg-white rounded-3xl border-2 border-emerald-300 shadow-sm flex flex-col justify-between overflow-hidden">
+                    <div>
+                        <div class="bg-emerald-600 text-white p-5 flex items-center justify-between">
+                            <div>
+                                <span class="text-[11px] font-mono uppercase bg-emerald-900/40 px-2 py-0.5 rounded">All-in-One Container</span>
+                                <h4 class="text-2xl font-extrabold mt-1">.zip</h4>
+                            </div>
+                            <i class="fa-solid fa-file-zipper text-3xl opacity-80"></i>
+                        </div>
+                        <div class="p-6 space-y-5">
+                            <div>
+                                <div class="text-xs font-bold text-slate-400 uppercase mb-2">処理フロー（1段階：個別圧縮＋インデックス格納）</div>
+                                <div class="bg-emerald-50/50 p-3 rounded-xl border border-emerald-200 flex items-center justify-center gap-2 text-xs font-semibold text-slate-700">
+                                    <span class="px-2 py-1 bg-emerald-100 text-emerald-900 rounded border border-emerald-300">各ファイルを個別圧縮</span>
+                                    <i class="fa-solid fa-arrow-right text-emerald-600"></i>
+                                    <span class="px-2.5 py-1 bg-emerald-600 text-white rounded font-mono">archive.zip</span>
+                                </div>
+                            </div>
+
+                            <div class="space-y-2.5 text-sm text-slate-600">
+                                <div class="flex items-start gap-2">
+                                    <i class="fa-solid fa-circle-check text-emerald-600 mt-1 shrink-0"></i>
+                                    <span><strong>OSを問わない圧倒的な汎用性:</strong> Windows・Mac・Linuxすべてで標準サポートされており、ビジネスでのファイル共有に最適。</span>
+                                </div>
+                                <div class="flex items-start gap-2">
+                                    <i class="fa-solid fa-circle-check text-emerald-600 mt-1 shrink-0"></i>
+                                    <span><strong>ランダムアクセス（高速な個別取り出し）:</strong> 各ファイルを個別に圧縮し、末尾に「目次（セントラルディレクトリ）」を持つため、全体を解凍せずに特定の1ファイルだけを瞬時に取り出せます。</span>
+                                </div>
+                                <div class="flex items-start gap-2">
+                                    <i class="fa-solid fa-triangle-exclamation text-rose-500 mt-1 shrink-0"></i>
+                                    <span><strong>環境依存の注意点:</strong> Linuxの厳密な所有者情報や特殊権限が失われる場合があるほか、古いWindowsとMac間で日本語ファイル名の文字化けが起きることがあります。</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="px-6 py-4 bg-emerald-50/60 border-t border-emerald-100 text-xs text-emerald-950">
+                        <strong>主な用途:</strong> Windows/Macユーザーへのファイル送付、Office文書(docx/xlsx)やEPUB・JARファイルの内部構造。
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- 構造図解：なぜ tar.gz と zip で取り出し速度が違うのか？ -->
+            <div class="bg-white rounded-3xl p-6 sm:p-10 border border-slate-200 shadow-sm">
+                <h4 class="text-lg sm:text-xl font-bold text-slate-900 mb-6 flex items-center gap-2">
+                    <i class="fa-solid fa-magnifying-glass-chart text-indigo-600"></i>
+                    ビジュアル図解：なぜ「1ファイルだけ取り出す」ときに違いが出るのか？
+                </h4>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
+                    <!-- tar.gz の断面図 -->
+                    <div class="bg-slate-50 rounded-2xl p-6 border border-slate-200 space-y-4">
+                        <div class="flex items-center justify-between">
+                            <span class="font-bold text-indigo-700 text-sm sm:text-base">tar.gz の内部構造（外側から丸ごと圧縮）</span>
+                            <span class="text-xs px-2.5 py-1 bg-indigo-100 text-indigo-800 rounded font-bold">シーケンシャルアクセス</span>
+                        </div>
+                        <div class="p-3 rounded-xl bg-indigo-600 text-white shadow-inner">
+                            <div class="text-[11px] font-mono mb-1.5 flex items-center justify-between opacity-90">
+                                <span><i class="fa-solid fa-compress mr-1"></i>gzip 圧縮ストリーム（全体が1つの塊）</span>
+                            </div>
+                            <div class="bg-amber-100 text-slate-800 p-2.5 rounded-lg border-2 border-amber-400">
+                                <div class="text-[10px] font-mono font-bold text-amber-800 mb-1">tar アーカイブ層</div>
+                                <div class="grid grid-cols-3 gap-1 text-center font-mono text-xs">
+                                    <div class="bg-white py-2 rounded border border-amber-300">File A</div>
+                                    <div class="bg-white py-2 rounded border border-amber-300">File B</div>
+                                    <div class="bg-rose-50 py-2 rounded border-2 border-rose-500 font-bold text-rose-700">File C 🎯</div>
+                                </div>
+                            </div>
+                        </div>
+                        <p class="text-xs text-slate-600 leading-relaxed">
+                            <strong>File C だけを取り出したい場合：</strong> 外側の gzip を解凍しないと中の tar に触れられないため、File A ➔ File B ➔ File C の順に先頭から展開する必要があります。
+                        </p>
+                    </div>
+
+                    <!-- zip の断面図 -->
+                    <div class="bg-slate-50 rounded-2xl p-6 border border-slate-200 space-y-4">
+                        <div class="flex items-center justify-between">
+                            <span class="font-bold text-emerald-700 text-sm sm:text-base">zip の内部構造（個別に圧縮して目次管理）</span>
+                            <span class="text-xs px-2.5 py-1 bg-emerald-100 text-emerald-800 rounded font-bold">ランダムアクセス対応</span>
+                        </div>
+                        <div class="p-3 rounded-xl bg-slate-200 text-slate-800 border-2 border-emerald-500">
+                            <div class="text-[11px] font-mono font-bold text-emerald-800 mb-1.5">zip コンテナ</div>
+                            <div class="grid grid-cols-4 gap-1.5 text-center font-mono text-xs">
+                                <div class="bg-emerald-600 text-white py-3 rounded-lg shadow-sm flex flex-col items-center justify-center">
+                                    <span>File A</span>
+                                    <span class="text-[9px] opacity-75">(圧縮済)</span>
+                                </div>
+                                <div class="bg-emerald-600 text-white py-3 rounded-lg shadow-sm flex flex-col items-center justify-center">
+                                    <span>File B</span>
+                                    <span class="text-[9px] opacity-75">(圧縮済)</span>
+                                </div>
+                                <div class="bg-rose-600 text-white py-3 rounded-lg shadow-md ring-2 ring-rose-300 flex flex-col items-center justify-center font-bold">
+                                    <span>File C 🎯</span>
+                                    <span class="text-[9px]">(直接解凍)</span>
+                                </div>
+                                <div class="bg-amber-400 text-slate-900 py-3 rounded-lg font-sans font-bold text-[10px] flex flex-col items-center justify-center">
+                                    <i class="fa-solid fa-list-ol mb-0.5"></i>
+                                    <span>目次(Index)</span>
+                                </div>
+                            </div>
+                        </div>
+                        <p class="text-xs text-slate-600 leading-relaxed">
+                            <strong>File C だけを取り出したい場合：</strong> 末尾の「目次（セントラルディレクトリ）」を見て File C の位置へ直接ジャンプし、File C だけを即座に解凍できます。
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 一覧比較マトリクス表 -->
+            <div class="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse text-xs sm:text-sm">
+                        <thead>
+                            <tr class="bg-slate-900 text-white">
+                                <th class="py-3.5 px-4 sm:px-6 font-semibold">比較項目</th>
+                                <th class="py-3.5 px-4 sm:px-6 font-semibold text-amber-300"><i class="fa-solid fa-tape mr-1.5"></i>tar</th>
+                                <th class="py-3.5 px-4 sm:px-6 font-semibold text-indigo-300"><i class="fa-solid fa-boxes-packing mr-1.5"></i>tar.gz (.tgz)</th>
+                                <th class="py-3.5 px-4 sm:px-6 font-semibold text-emerald-300"><i class="fa-solid fa-file-zipper mr-1.5"></i>zip</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-200 text-slate-700">
+                            <tr class="hover:bg-slate-50">
+                                <td class="py-3 px-4 sm:px-6 font-bold text-slate-900">役割と工程</td>
+                                <td class="py-3 px-4 sm:px-6">アーカイブ（結合）のみ</td>
+                                <td class="py-3 px-4 sm:px-6"><strong>2段階:</strong> 結合(tar) ➔ 圧縮(gzip)</td>
+                                <td class="py-3 px-4 sm:px-6"><strong>1段階:</strong> 個別圧縮 ＋ 格納</td>
+                            </tr>
+                            <tr class="hover:bg-slate-50">
+                                <td class="py-3 px-4 sm:px-6 font-bold text-slate-900">ファイルサイズ削減</td>
+                                <td class="py-3 px-4 sm:px-6 text-rose-600 font-semibold">✕ 小さくならない</td>
+                                <td class="py-3 px-4 sm:px-6 text-indigo-600 font-semibold">◎ 非常に高い（ファイル間重複も圧縮）</td>
+                                <td class="py-3 px-4 sm:px-6 text-emerald-600 font-semibold">◯ 高い（ファイル単位で圧縮）</td>
+                            </tr>
+                            <tr class="hover:bg-slate-50">
+                                <td class="py-3 px-4 sm:px-6 font-bold text-slate-900">Linux権限・所有者の保持</td>
+                                <td class="py-3 px-4 sm:px-6 text-emerald-600 font-semibold">◎ 完全保持</td>
+                                <td class="py-3 px-4 sm:px-6 text-emerald-600 font-semibold">◎ 完全保持</td>
+                                <td class="py-3 px-4 sm:px-6 text-amber-600">△ 一部制限あり（所有者等は失われる）</td>
+                            </tr>
+                            <tr class="hover:bg-slate-50">
+                                <td class="py-3 px-4 sm:px-6 font-bold text-slate-900">1ファイルだけの高速抽出</td>
+                                <td class="py-3 px-4 sm:px-6 text-amber-600">△ シーケンシャル検索</td>
+                                <td class="py-3 px-4 sm:px-6 text-rose-600">✕ 全体解凍が必要</td>
+                                <td class="py-3 px-4 sm:px-6 text-emerald-600 font-semibold">◎ インデックスから即時抽出可能</td>
+                            </tr>
+                            <tr class="hover:bg-slate-50">
+                                <td class="py-3 px-4 sm:px-6 font-bold text-slate-900">Windows / Mac 標準対応</td>
+                                <td class="py-3 px-4 sm:px-6">△ (Win10以降コマンド対応)</td>
+                                <td class="py-3 px-4 sm:px-6">◯ (Mac標準 / Win10以降対応)</td>
+                                <td class="py-3 px-4 sm:px-6 text-emerald-600 font-semibold">◎ 全OSのGUIで標準対応</td>
+                            </tr>
+                            <tr class="hover:bg-slate-50">
+                                <td class="py-3 px-4 sm:px-6 font-bold text-slate-900">パスワード暗号化</td>
+                                <td class="py-3 px-4 sm:px-6">✕ 標準機能なし (gpg等併用)</td>
+                                <td class="py-3 px-4 sm:px-6">✕ 標準機能なし (gpg等併用)</td>
+                                <td class="py-3 px-4 sm:px-6">◯ <code class="font-mono text-xs bg-slate-100 px-1">zip -e</code> で対応</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- ==========================================
+             4. コマンドチートシート＆オプション解剖図
+             ========================================== -->
+        <section id="cheatsheet" class="scroll-mt-24 space-y-8">
+            <div class="text-center max-w-3xl mx-auto space-y-3">
+                <span class="text-xs font-bold uppercase tracking-widest text-slate-600">Command Reference</span>
+                <h3 class="text-2xl sm:text-3xl font-extrabold text-slate-900">実践コマンド・チートシート</h3>
+                <p class="text-sm sm:text-base text-slate-700 font-medium">
+                    よく使うコマンドの早見表です。クリックでクリップボードにコピーできます。
+                </p>
+            </div>
+
+            <!-- tar オプション解剖インタラクティブ解説 -->
+            <div class="bg-slate-900 text-white rounded-3xl p-6 sm:p-8 shadow-lg">
+                <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
+                    <div>
+                        <h4 class="text-lg font-bold flex items-center gap-2">
+                            <i class="fa-solid fa-puzzle-piece text-indigo-400"></i>
+                            もう迷わない！ <code class="font-mono text-amber-400">tar -czvf</code> オプションの意味解剖
+                        </h4>
+                        <p class="text-xs text-slate-400 mt-1">呪文のように見える tar のオプションも、1文字ずつ分解すると非常にシンプルです。</p>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                    <div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-3.5 hover:border-amber-400 transition">
+                        <div class="font-mono text-2xl font-extrabold text-amber-400 mb-1">-c</div>
+                        <div class="text-xs font-bold text-white">Create（作成）</div>
+                        <p class="text-[11px] text-slate-400 mt-1">新しいアーカイブを作成する時に指定します。</p>
+                    </div>
+                    <div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-3.5 hover:border-emerald-400 transition">
+                        <div class="font-mono text-2xl font-extrabold text-emerald-400 mb-1">-x</div>
+                        <div class="text-xs font-bold text-white">eXtract（展開）</div>
+                        <p class="text-[11px] text-slate-400 mt-1">アーカイブからファイルを取り出す時に指定します。</p>
+                    </div>
+                    <div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-3.5 hover:border-sky-400 transition">
+                        <div class="font-mono text-2xl font-extrabold text-sky-400 mb-1">-t</div>
+                        <div class="text-xs font-bold text-white">lisT（一覧表示）</div>
+                        <p class="text-[11px] text-slate-400 mt-1">展開せずに中身のファイル一覧だけを確認します。</p>
+                    </div>
+                    <div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-3.5 hover:border-indigo-400 transition">
+                        <div class="font-mono text-2xl font-extrabold text-indigo-400 mb-1">-z</div>
+                        <div class="text-xs font-bold text-white">gZip（gzip圧縮）</div>
+                        <p class="text-[11px] text-slate-400 mt-1">tarの処理と同時にgzipで圧縮・解凍を行います。</p>
+                    </div>
+                    <div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-3.5 hover:border-purple-400 transition">
+                        <div class="font-mono text-2xl font-extrabold text-purple-400 mb-1">-v</div>
+                        <div class="text-xs font-bold text-white">Verbose（詳細）</div>
+                        <p class="text-[11px] text-slate-400 mt-1">処理中のファイル名を1つずつ画面に表示します。</p>
+                    </div>
+                    <div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-3.5 hover:border-rose-400 transition">
+                        <div class="font-mono text-2xl font-extrabold text-rose-400 mb-1">-f</div>
+                        <div class="text-xs font-bold text-white">File（ファイル指定）</div>
+                        <p class="text-[11px] text-slate-400 mt-1">直後にアーカイブのファイル名を指定します（最後に置く）。</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- フィルター付きコマンド一覧テーブル -->
+            <div class="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
+                
+                <!-- フィルターボタンバー -->
+                <div class="p-4 sm:px-6 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button onclick="filterCommands('all')" data-filter="all" class="cmd-filter-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-900 text-white transition">すべて表示</button>
+                        <button onclick="filterCommands('tar')" data-filter="tar" class="cmd-filter-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-white text-slate-700 border border-slate-300 hover:bg-amber-50 transition">.tar (結合・展開)</button>
+                        <button onclick="filterCommands('targz')" data-filter="targz" class="cmd-filter-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-white text-slate-700 border border-slate-300 hover:bg-indigo-50 transition">.tar.gz (圧縮・解凍)</button>
+                        <button onclick="filterCommands('zip')" data-filter="zip" class="cmd-filter-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-white text-slate-700 border border-slate-300 hover:bg-emerald-50 transition">.zip / unzip</button>
+                        <button onclick="filterCommands('crypto')" data-filter="crypto" class="cmd-filter-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-white text-rose-700 border border-rose-300 hover:bg-rose-50 transition"><i class="fa-solid fa-lock mr-1"></i>暗号化・復号</button>
+                    </div>
+                    <span class="text-xs text-slate-500"><i class="fa-regular fa-hand-pointer mr-1"></i>コマンド行をクリックでコピー</span>
+                </div>
+
+                <!-- コマンドリスト -->
+                <div id="command-list" class="divide-y divide-slate-200">
+                    <!-- JSでレンダリング -->
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- フッター -->
+    <footer class="bg-slate-900 text-slate-400 py-10 mt-16 border-t border-slate-800">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs">
+            <div class="flex items-center gap-2.5">
+                <div class="w-7 h-7 rounded-lg bg-indigo-600 flex items-center justify-center text-white">
+                    <i class="fa-solid fa-box-archive"></i>
+                </div>
+                <span class="font-bold text-white">Archive &amp; Compression Interactive Guide</span>
+            </div>
+            <p>tar / tar.gz / zip の仕組みを視覚的に学ぶインタラクティブ教材</p>
+        </div>
+    </footer>
+
+    <!-- ==========================================
+         JavaScript ロジック・状態管理
+         ========================================== -->
+    <script>
+        // --- プリセットファイル定義 ---
+        const FILE_PRESETS = {
+            text: {
+                name: 'report.txt',
+                type: 'テキスト文書',
+                icon: 'fa-file-lines',
+                color: 'text-blue-500',
+                bg: 'bg-blue-50',
+                sizeKB: 120,
+                compressedRatio: 0.30, // 70%削減
+                perm: '-rw-r--r--'
+            },
+            script: {
+                name: 'deploy.sh',
+                type: 'シェルスクリプト',
+                icon: 'fa-file-code',
+                color: 'text-emerald-600',
+                bg: 'bg-emerald-50',
+                sizeKB: 40,
+                compressedRatio: 0.40, // 60%削減
+                perm: '-rwxr-xr-x'
+            },
+            csv: {
+                name: 'sales_log.csv',
+                type: 'CSVデータ',
+                icon: 'fa-file-csv',
+                color: 'text-amber-500',
+                bg: 'bg-amber-50',
+                sizeKB: 300,
+                compressedRatio: 0.22, // 78%削減
+                perm: '-rw-r-----'
+            },
+            image: {
+                name: 'photo.jpg',
+                type: 'JPEG画像(圧縮済)',
+                icon: 'fa-file-image',
+                color: 'text-pink-500',
+                bg: 'bg-pink-50',
+                sizeKB: 250,
+                compressedRatio: 0.96, // すでに圧縮済みのためほぼ減らない
+                perm: '-rw-r--r--'
+            }
+        };
+
+        // --- モード定義 ---
+        const MODES = {
+            tar: {
+                id: 'tar',
+                title: 'tar（アーカイブのみ）',
+                outputName: 'archive.tar',
+                badgeColor: 'bg-amber-500',
+                description: '複数のファイルをそのまま1つのコンテナ（archive.tar）に連結します。圧縮は行わないためサイズは変わりませんが、ディレクトリ構造やLinuxの権限（パーミッション）を完全に保持します。',
+                badges: ['1段階処理（結合のみ）', 'サイズ削減なし', '高速処理', '権限を完全保持'],
+                maxSteps: 1,
+                steps: [
+                    { step: 0, label: '未処理（バラバラのファイル）', desc: '複数のファイルが個別に存在している状態です。' },
+                    { step: 1, label: 'Step 1: アーカイブ（tarで1つに結合）', desc: 'tarコマンドが各ファイルにヘッダー情報（ファイル名・権限・更新日時）を付与し、隙間なく1本のデータ（archive.tar）に連結しました。圧縮はしていないためサイズは元の合計のままです。' }
+                ]
+            },
+            targz: {
+                id: 'targz',
+                title: 'tar.gz（2段階：アーカイブ ＋ 全体圧縮）',
+                outputName: 'archive.tar.gz',
+                badgeColor: 'bg-indigo-600',
+                description: 'Step 1で「tar」を使って1つのファイルにまとめ、Step 2でその塊全体を「gzip」で圧縮する2段階の仕組みです。ファイルをまたいだ重複も圧縮できるため高い圧縮率を誇ります。',
+                badges: ['2段階処理（tar ➔ gzip）', '高圧縮率（ソリッド圧縮）', '権限を完全保持', '個別抽出には全体解凍が必要'],
+                maxSteps: 2,
+                steps: [
+                    { step: 0, label: '未処理（バラバラのファイル）', desc: '複数のファイルが個別に存在している状態です。gzip単体では複数ファイルを直接圧縮できません。' },
+                    { step: 1, label: 'Step 1: アーカイブ（まず .tar にまとめる）', desc: 'まず「tar」によって全ファイルを1つの「archive.tar」に束ねます。この時点ではまだサイズは減っていません。' },
+                    { step: 2, label: 'Step 2: 全体圧縮（.tar を gzip で丸ごと圧縮）', desc: '1つにまとまった「archive.tar」全体を「gzip」で一気に圧縮し、「archive.tar.gz」が完成しました！複数ファイル間の重複データもまとめて圧縮されるため、非常に小さくなります。' }
+                ]
+            },
+            zip: {
+                id: 'zip',
+                title: 'zip（1段階：個別圧縮 ＋ インデックス格納）',
+                outputName: 'archive.zip',
+                badgeColor: 'bg-emerald-600',
+                description: '各ファイルを1つずつ個別に圧縮しながら、同時に1つの「archive.zip」コンテナに格納し、末尾に目次（インデックス）を作ります。後から特定の1ファイルだけを高速に取り出せます。',
+                badges: ['1段階で個別圧縮＋格納', 'Windows/Mac/Linux標準', '1ファイルだけの高速抽出が可能'],
+                maxSteps: 1,
+                steps: [
+                    { step: 0, label: '未処理（バラバラのファイル）', desc: '複数のファイルが個別に存在している状態です。' },
+                    { step: 1, label: 'Step 1: 個別圧縮＆パッケージ格納（zip化）', desc: '各ファイルを個別に圧縮（カプセル化）しつつ1つの「archive.zip」にまとめ、末尾に目次（セントラルディレクトリ）を作成しました！どのファイルも個別に直接取り出し可能です。' }
+                ]
+            }
+        };
+
+        // --- チートシートコマンドデータ ---
+        const CHEATSHEET_COMMANDS = [
+            {
+                category: 'tar',
+                badge: '.tar',
+                badgeClass: 'bg-amber-100 text-amber-800 border-amber-300',
+                cmd: 'tar -cvf archive.tar dir_or_files/',
+                title: 'tarアーカイブを作成する（圧縮なし）',
+                desc: '指定したファイルやフォルダを1つの archive.tar にまとめます。サイズは変わりません。'
+            },
+            {
+                category: 'tar',
+                badge: '.tar',
+                badgeClass: 'bg-amber-100 text-amber-800 border-amber-300',
+                cmd: 'tar -xvf archive.tar',
+                title: 'tarアーカイブを展開する',
+                desc: 'archive.tar の中身を現在のディレクトリに取り出します。'
+            },
+            {
+                category: 'targz',
+                badge: '.tar.gz',
+                badgeClass: 'bg-indigo-100 text-indigo-800 border-indigo-300',
+                cmd: 'tar -czvf archive.tar.gz dir_or_files/',
+                title: 'tar.gz（アーカイブ＋gzip圧縮）を作成する',
+                desc: '最もよく使われるコマンド。-z オプションにより、tarでまとめると同時にgzip圧縮を行います。'
+            },
+            {
+                category: 'targz',
+                badge: '.tar.gz',
+                badgeClass: 'bg-indigo-100 text-indigo-800 border-indigo-300',
+                cmd: 'tar -xzvf archive.tar.gz',
+                title: 'tar.gz を解凍・展開する',
+                desc: 'gzipを解凍しながらtarを展開し、元のファイル群を復元します。'
+            },
+            {
+                category: 'targz',
+                badge: '.tar.gz',
+                badgeClass: 'bg-indigo-100 text-indigo-800 border-indigo-300',
+                cmd: 'tar -xzvf archive.tar.gz -C /path/to/dest/',
+                title: '展開先のディレクトリを指定して解凍する',
+                desc: '-C オプションを使うことで、指定したフォルダの中に中身を展開できます。'
+            },
+            {
+                category: 'targz',
+                badge: '確認',
+                badgeClass: 'bg-sky-100 text-sky-800 border-sky-300',
+                cmd: 'tar -ztvf archive.tar.gz',
+                title: '解凍せずに中身の一覧と権限を確認する',
+                desc: '-t オプションを使うと、実際にファイルを展開せずに中身のファイル名やパーミッションを確認できます。'
+            },
+            {
+                category: 'zip',
+                badge: '.zip',
+                badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-300',
+                cmd: 'zip -r archive.zip dir_or_files/',
+                title: 'フォルダごとzip圧縮する',
+                desc: 'ディレクトリを再帰的（-r）に含めて archive.zip を作成します。'
+            },
+            {
+                category: 'zip',
+                badge: '.zip',
+                badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-300',
+                cmd: 'unzip archive.zip',
+                title: 'zipファイルを解凍（展開）する',
+                desc: 'archive.zip の中身を現在のディレクトリに展開します。'
+            },
+            {
+                category: 'zip',
+                badge: '.zip',
+                badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-300',
+                cmd: 'unzip archive.zip report.txt',
+                title: 'zipの中から特定の1ファイルだけを高速抽出する',
+                desc: 'zipは個別圧縮＋インデックス構造のため、指定したファイルだけを瞬時に取り出せます。'
+            },
+            {
+                category: 'zip',
+                badge: '.zip',
+                badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-300',
+                cmd: 'unzip -l archive.zip',
+                title: '解凍せずにzipの中身一覧を見る',
+                desc: '-l (list) オプションで、格納されているファイル一覧と圧縮前後のサイズを確認できます。'
+            },
+            {
+                category: 'crypto',
+                badge: 'ZIP暗号化',
+                badgeClass: 'bg-rose-100 text-rose-800 border-rose-300',
+                cmd: 'zip -e -r secret.zip dir_or_files/',
+                title: 'パスワード付きZIPを作成する（対話形式でパスワード入力）',
+                desc: '-e オプションで暗号化します（注意：ファイル名一覧は平文で残ります）。'
+            },
+            {
+                category: 'crypto',
+                badge: 'GPG暗号化',
+                badgeClass: 'bg-rose-100 text-rose-800 border-rose-300',
+                cmd: 'tar -czf - dir_or_files/ | gpg -c -o secret.tar.gz.gpg',
+                title: 'tar.gz で圧縮しつつ GPG（共通鍵）で丸ごと暗号化する',
+                desc: 'パイプ（|）を使って「tar結合 ➔ gzip圧縮 ➔ GPG暗号化」を一気に行い、ファイル名まで完全秘匿します。'
+            },
+            {
+                category: 'crypto',
+                badge: 'GPG復号',
+                badgeClass: 'bg-rose-100 text-rose-800 border-rose-300',
+                cmd: 'gpg -d secret.tar.gz.gpg | tar -xzvf -',
+                title: 'GPG暗号化された tar.gz.gpg を復号して展開する',
+                desc: '「GPG復号 ➔ gzip解凍 ➔ tar展開」の逆順で元のファイル群を取り出します。'
+            },
+            {
+                category: 'crypto',
+                badge: 'OpenSSL暗号化',
+                badgeClass: 'bg-rose-100 text-rose-800 border-rose-300',
+                cmd: 'tar -czf - dir/ | openssl enc -aes-256-cbc -pbkdf2 -out secret.tar.gz.enc',
+                title: 'OpenSSL (AES-256) で tar.gz を暗号化する',
+                desc: '標準搭載されていることが多い openssl コマンドを使って強固なAES-256暗号化を施します。'
+            },
+            {
+                category: 'crypto',
+                badge: 'OpenSSL復号',
+                badgeClass: 'bg-rose-100 text-rose-800 border-rose-300',
+                cmd: 'openssl enc -d -aes-256-cbc -pbkdf2 -in secret.tar.gz.enc | tar -xzvf -',
+                title: 'OpenSSLで暗号化された .tar.gz.enc を復号・展開する',
+                desc: '-d オプションで復号したストリームをそのまま tar に渡して展開します。'
+            }
+        ];
+
+        // --- アプリケーション状態 ---
+        let state = {
+            mode: 'targz',      // 'tar' | 'targz' | 'zip'
+            currentStep: 0,     // 0: 未処理, 1: Step1, 2: Step2
+            files: [],
+            nextFileId: 1,
+            animatingTimer: null
+        };
+
+        // 初期ファイルのセットアップ
+        function initFiles() {
+            state.files = [
+                { id: state.nextFileId++, ...FILE_PRESETS.text },
+                { id: state.nextFileId++, ...FILE_PRESETS.script },
+                { id: state.nextFileId++, ...FILE_PRESETS.csv },
+                { id: state.nextFileId++, ...FILE_PRESETS.image }
+            ];
+        }
+
+        // モード切り替え
+        function switchMode(newMode) {
+            if (state.animatingTimer) {
+                clearTimeout(state.animatingTimer);
+                state.animatingTimer = null;
+            }
+            state.mode = newMode;
+            state.currentStep = 0;
+            updateUI();
+        }
+
+        // ファイル追加
+        function addPresetFile(typeKey) {
+            if (state.files.length >= 6) {
+                showToast('シミュレーターには最大6ファイルまで追加できます', 'fa-circle-exclamation text-amber-400');
+                return;
+            }
+            const preset = FILE_PRESETS[typeKey];
+            // 同名ファイルがある場合は連番を付与
+            const sameTypeCount = state.files.filter(f => f.type === preset.type).length;
+            let fileName = preset.name;
+            if (sameTypeCount > 0) {
+                const parts = preset.name.split('.');
+                fileName = `${parts[0]}_${sameTypeCount + 1}.${parts[1]}`;
+            }
+
+            state.files.push({
+                id: state.nextFileId++,
+                ...preset,
+                name: fileName
+            });
+
+            // すでにパック済みの場合は未処理状態に戻す
+            state.currentStep = 0;
+            updateUI();
+            showToast(`${fileName} (${preset.sizeKB} KB) を追加しました`, 'fa-plus-circle text-indigo-400');
+        }
+
+        // ファイル削除
+        function removeFile(id, event) {
+            event.stopPropagation();
+            if (state.files.length <= 2) {
+                showToast('比較のため最低2つのファイルが必要です', 'fa-circle-exclamation text-amber-400');
+                return;
+            }
+            state.files = state.files.filter(f => f.id !== id);
+            state.currentStep = 0;
+            updateUI();
+        }
+
+        // 1ステップ進める
+        function stepSimulation() {
+            if (state.animatingTimer) {
+                clearTimeout(state.animatingTimer);
+                state.animatingTimer = null;
+            }
+            const maxSteps = MODES[state.mode].maxSteps;
+            if (state.currentStep < maxSteps) {
+                state.currentStep++;
+            } else {
+                state.currentStep = 0;
+            }
+            updateUI();
+        }
+
+        // 最終ステップまで自動実行（2段階の場合はアニメーションで順次遷移）
+        function runSimulation() {
+            if (state.animatingTimer) {
+                clearTimeout(state.animatingTimer);
+                state.animatingTimer = null;
+            }
+            const maxSteps = MODES[state.mode].maxSteps;
+
+            // すでに完了している場合はリセットして最初から実行
+            if (state.currentStep === maxSteps) {
+                state.currentStep = 0;
+                updateUI();
+                state.animatingTimer = setTimeout(() => {
+                    executeSequence();
+                }, 350);
+            } else {
+                executeSequence();
+            }
+        }
+
+        function executeSequence() {
+            const maxSteps = MODES[state.mode].maxSteps;
+            if (state.mode === 'targz' && state.currentStep === 0) {
+                // Step 1 (tar結合) を見せてから Step 2 (gzip圧縮) へ自動進行
+                state.currentStep = 1;
+                updateUI();
+                state.animatingTimer = setTimeout(() => {
+                    state.currentStep = 2;
+                    updateUI();
+                    state.animatingTimer = null;
+                }, 1250);
+            } else {
+                state.currentStep = maxSteps;
+                updateUI();
+            }
+        }
+
+        // リセット（展開）
+        function resetSimulation() {
+            if (state.animatingTimer) {
+                clearTimeout(state.animatingTimer);
+                state.animatingTimer = null;
+            }
+            state.currentStep = 0;
+            updateUI();
+        }
+
+        // ファイルカードクリック時（個別ランダムアクセスのシミュレーション）
+        function inspectFileAccess(fileId) {
+            const file = state.files.find(f => f.id === fileId);
+            if (!file) return;
+
+            if (state.currentStep === 0) {
+                showToast(`${file.name}: 未パック状態なのでそのまま開けます`, 'fa-file text-slate-300');
+                return;
+            }
+
+            const hintBox = document.getElementById('access-hint');
+            const hintText = document.getElementById('access-hint-text');
+            hintBox.classList.remove('hidden');
+
+            if (state.mode === 'tar') {
+                hintText.innerHTML = `<span class="text-amber-800"><i class="fa-solid fa-magnifying-glass mr-1"></i><strong>「${file.name}」を取り出す場合 (tar):</strong> 圧縮はされていませんが、1本のデータに連結されているため先頭から順番にシークして取り出します (<code class="font-mono bg-amber-200/60 px-1 rounded">tar -xvf archive.tar ${file.name}</code>)。</span>`;
+            } else if (state.mode === 'targz') {
+                if (state.currentStep === 1) {
+                    hintText.innerHTML = `<span class="text-amber-800"><i class="fa-solid fa-tape mr-1"></i>現在はまだ <strong>archive.tar</strong>（Step 1）の状態です。</span>`;
+                } else {
+                    hintText.innerHTML = `<span class="text-indigo-900"><i class="fa-solid fa-triangle-exclamation text-rose-600 mr-1"></i><strong>「${file.name}」だけを取り出す場合 (tar.gz):</strong> 外側が1つのgzipで固められているため、<strong>${file.name} 1つだけを取り出すのにも一度ストリームを解凍する必要</strong>があります！</span>`;
+                }
+            } else if (state.mode === 'zip') {
+                hintText.innerHTML = `<span class="text-emerald-900"><i class="fa-solid fa-bolt text-amber-500 mr-1"></i><strong>「${file.name}」だけを取り出す場合 (zip):</strong> 末尾のインデックス（目次）から直接「${file.name}」の位置へジャンプし、<strong>他のファイルを解凍することなく瞬時に取り出せます！</strong> (<code class="font-mono bg-emerald-200/60 px-1 rounded">unzip archive.zip ${file.name}</code>)</span>`;
+            }
+        }
+
+        // サイズ計算ヘルパー
+        function calculateSizes() {
+            const originalTotal = state.files.reduce((sum, f) => sum + f.sizeKB, 0);
+            let currentTotal = originalTotal;
+
+            if (state.mode === 'tar') {
+                // tarはサイズが変わらない
+                currentTotal = originalTotal;
+            } else if (state.mode === 'targz') {
+                if (state.currentStep <= 1) {
+                    currentTotal = originalTotal;
+                } else {
+                    // tar.gzはソリッド圧縮ボーナスで個別圧縮よりもさらに約8%効率が良いシミュレーション
+                    const rawCompressed = state.files.reduce((sum, f) => sum + Math.round(f.sizeKB * f.compressedRatio), 0);
+                    currentTotal = Math.max(10, Math.round(rawCompressed * 0.90));
+                }
+            } else if (state.mode === 'zip') {
+                if (state.currentStep === 0) {
+                    currentTotal = originalTotal;
+                } else {
+                    currentTotal = state.files.reduce((sum, f) => sum + Math.round(f.sizeKB * f.compressedRatio), 0);
+                }
+            }
+
+            const reductionPercent = originalTotal > 0 ? Math.round((1 - currentTotal / originalTotal) * 100) : 0;
+            return { originalTotal, currentTotal, reductionPercent };
+        }
+
+        // UI全体の描画更新
+        function updateUI() {
+            const modeConfig = MODES[state.mode];
+            const { originalTotal, currentTotal, reductionPercent } = calculateSizes();
+
+            // 1. タブのアクティブ状態更新
+            ['tar', 'targz', 'zip'].forEach(m => {
+                const btn = document.getElementById(`tab-${m}`);
+                if (m === state.mode) {
+                    btn.className = 'mode-tab flex flex-col sm:flex-row items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition-all bg-white text-slate-900 shadow-md scale-[1.02]';
+                } else {
+                    btn.className = 'mode-tab flex flex-col sm:flex-row items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition-all text-slate-400 hover:text-white hover:bg-slate-700/50';
+                }
+            });
+
+            // 2. モード説明バナー更新
+            document.getElementById('mode-description').innerHTML = `
+                <i class="fa-solid fa-circle-info text-indigo-400 mt-0.5 shrink-0"></i>
+                <span>${modeConfig.description}</span>
+            `;
+            document.getElementById('mode-badges').innerHTML = modeConfig.badges.map(b => `
+                <span class="px-2.5 py-1 rounded-full bg-slate-800 border border-slate-700 text-xs font-medium text-slate-200">${b}</span>
+            `).join('');
+
+            // 3. パイプラインステップ一覧更新
+            const pipelineContainer = document.getElementById('pipeline-steps');
+            pipelineContainer.innerHTML = modeConfig.steps.map((s) => {
+                const isActive = state.currentStep === s.step;
+                const isDone = state.currentStep > s.step;
+                let boxClass = 'border-slate-200 bg-white text-slate-500';
+                let iconHtml = `<span class="w-5 h-5 rounded-full bg-slate-200 text-slate-600 text-xs flex items-center justify-center font-bold">${s.step}</span>`;
+
+                if (isActive) {
+                    boxClass = 'border-indigo-500 bg-indigo-50/70 text-indigo-950 font-bold shadow-sm ring-1 ring-indigo-500';
+                    iconHtml = `<span class="w-5 h-5 rounded-full bg-indigo-600 text-white text-xs flex items-center justify-center"><i class="fa-solid fa-play text-[9px]"></i></span>`;
+                } else if (isDone) {
+                    boxClass = 'border-emerald-200 bg-emerald-50/40 text-emerald-800';
+                    iconHtml = `<span class="w-5 h-5 rounded-full bg-emerald-500 text-white text-xs flex items-center justify-center"><i class="fa-solid fa-check text-[10px]"></i></span>`;
+                }
+
+                return `
+                    <div class="flex items-center gap-2.5 p-2 rounded-xl border text-xs transition-all ${boxClass}">
+                        ${iconHtml}
+                        <span class="truncate">${s.label}</span>
+                    </div>
+                `;
+            }).join('');
+
+            const stepBadge = document.getElementById('step-badge');
+            stepBadge.textContent = `Step ${state.currentStep} / ${modeConfig.maxSteps}`;
+            stepBadge.className = state.currentStep === modeConfig.maxSteps
+                ? 'px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold'
+                : 'px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 text-[11px] font-bold';
+
+            // 4. ボタンラベル更新
+            const btnExecText = document.getElementById('btn-execute-text');
+            if (state.currentStep === modeConfig.maxSteps) {
+                btnExecText.textContent = 'もう一度最初から実行する';
+            } else if (state.mode === 'tar') {
+                btnExecText.textContent = 'tar でアーカイブ（結合）を実行';
+            } else if (state.mode === 'targz') {
+                btnExecText.textContent = '2段階（tar ➔ gzip）を連続実行';
+            } else {
+                btnExecText.textContent = 'zip（個別圧縮＋格納）を実行';
+            }
+
+            // 5. ファイル数・サイズメーター更新
+            document.getElementById('file-count-label').textContent = `${state.files.length} / 6 files`;
+            document.getElementById('original-size-text').textContent = `${originalTotal} KB`;
+            document.getElementById('current-size-text').textContent = `${currentTotal} KB`;
+            
+            const reductionBadge = document.getElementById('reduction-badge');
+            if (reductionPercent > 0) {
+                reductionBadge.textContent = `-${reductionPercent}% 削減!`;
+                reductionBadge.className = 'px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-mono font-bold';
+            } else {
+                reductionBadge.textContent = 'サイズ変化: 0%';
+                reductionBadge.className = 'px-2 py-0.5 rounded bg-slate-800 text-slate-400 font-mono';
+            }
+
+            const barWidth = originalTotal > 0 ? Math.max(15, Math.round((currentTotal / originalTotal) * 100)) : 100;
+            document.getElementById('size-bar').style.width = `${barWidth}%`;
+
+            const permStatus = document.getElementById('permission-status');
+            if (state.mode === 'zip') {
+                permStatus.innerHTML = `<i class="fa-solid fa-triangle-exclamation text-amber-400"></i> <span class="text-amber-300">一部省略 (OS汎用優先)</span>`;
+            } else {
+                permStatus.innerHTML = `<i class="fa-solid fa-check-circle text-emerald-400"></i> <span class="text-emerald-400">完全保持 (rwxr-xr-x等)</span>`;
+            }
+
+            // 6. ビジュアルステージとコンテナのスタイル更新
+            renderVisualStage(modeConfig, originalTotal, currentTotal, reductionPercent);
+
+            // 7. ターミナルコマンドの更新
+            updateTerminal(originalTotal, currentTotal, reductionPercent);
+        }
+
+        function renderVisualStage(modeConfig, originalTotal, currentTotal, reductionPercent) {
+            const stageDot = document.getElementById('stage-status-dot');
+            const stageTitle = document.getElementById('stage-status-title');
+            const outBadge = document.getElementById('output-filename-badge');
+            const outText = document.getElementById('output-filename-text');
+            const pkgContainer = document.getElementById('package-container');
+            const pkgHeader = document.getElementById('package-header');
+            const pkgHeaderLabel = document.getElementById('package-header-label');
+            const pkgHeaderMeta = document.getElementById('package-header-meta');
+            const filesGrid = document.getElementById('files-grid');
+            const accessHint = document.getElementById('access-hint');
+            const expText = document.getElementById('stage-explanation-text');
+
+            // 現在のステップ説明文
+            const currentStepObj = modeConfig.steps[state.currentStep];
+            stageTitle.textContent = currentStepObj.label;
+            expText.innerHTML = currentStepObj.desc;
+
+            // リセット状態
+            pkgContainer.className = 'w-full max-w-2xl rounded-2xl p-4 sm:p-6 transition-all duration-700 border-2 border-transparent relative';
+            filesGrid.className = 'grid grid-cols-1 sm:grid-cols-2 gap-3 transition-all duration-500';
+            accessHint.classList.add('hidden');
+
+            if (state.currentStep === 0) {
+                stageDot.className = 'w-3 h-3 rounded-full bg-slate-400';
+                outBadge.classList.add('hidden');
+                outBadge.classList.remove('flex');
+                pkgHeader.classList.add('hidden');
+            } else if (state.mode === 'tar' && state.currentStep === 1) {
+                // tar アーカイブ完了状態
+                stageDot.className = 'w-3 h-3 rounded-full bg-amber-500 animate-ping';
+                outBadge.classList.remove('hidden');
+                outBadge.classList.add('flex');
+                outText.textContent = `archive.tar (${currentTotal} KB)`;
+
+                pkgContainer.className = 'w-full max-w-2xl rounded-2xl p-5 transition-all duration-700 border-4 border-amber-400 bg-amber-50/90 shadow-lg relative';
+                filesGrid.className = 'grid grid-cols-1 sm:grid-cols-2 gap-0 stage-archived transition-all duration-500';
+                pkgHeader.classList.remove('hidden');
+                pkgHeaderLabel.innerHTML = `<i class="fa-solid fa-tape text-amber-600"></i> archive.tar (単一結合ストリーム)`;
+                pkgHeaderMeta.textContent = `サイズ変化なし (${currentTotal} KB) / 権限保持`;
+
+                accessHint.classList.remove('hidden');
+                document.getElementById('access-hint-text').innerHTML = `<span class="text-amber-800"><i class="fa-regular fa-hand-pointer mr-1"></i>任意のファイルをクリックすると、個別取り出し時の挙動を確認できます。</span>`;
+
+            } else if (state.mode === 'targz') {
+                if (state.currentStep === 1) {
+                    // Step 1: まず .tar に結合
+                    stageDot.className = 'w-3 h-3 rounded-full bg-amber-500';
+                    outBadge.classList.remove('hidden');
+                    outBadge.classList.add('flex');
+                    outText.textContent = `中間生成: archive.tar (${originalTotal} KB)`;
+
+                    pkgContainer.className = 'w-full max-w-2xl rounded-2xl p-5 transition-all duration-700 border-4 border-amber-400 bg-amber-50/90 shadow-md relative';
+                    filesGrid.className = 'grid grid-cols-1 sm:grid-cols-2 gap-0 stage-archived transition-all duration-500';
+                    pkgHeader.classList.remove('hidden');
+                    pkgHeaderLabel.innerHTML = `<i class="fa-solid fa-tape text-amber-600"></i> Step 1: archive.tar (まず1つに結合)`;
+                    pkgHeaderMeta.textContent = `まだ圧縮されていません (${originalTotal} KB)`;
+                } else if (state.currentStep === 2) {
+                    // Step 2: .tar 全体を gzip 圧縮
+                    stageDot.className = 'w-3 h-3 rounded-full bg-indigo-600 animate-ping';
+                    outBadge.classList.remove('hidden');
+                    outBadge.classList.add('flex');
+                    outText.textContent = `archive.tar.gz (${currentTotal} KB / -${reductionPercent}%)`;
+
+                    pkgContainer.className = 'w-full max-w-2xl rounded-3xl p-5 transition-all duration-700 border-4 border-indigo-600 container-compressed-all squeeze-effect relative';
+                    filesGrid.className = 'grid grid-cols-1 sm:grid-cols-2 gap-0 stage-archived transition-all duration-500 opacity-90';
+                    pkgHeader.classList.remove('hidden');
+                    pkgHeaderLabel.innerHTML = `<i class="fa-solid fa-boxes-packing text-indigo-700"></i> Step 2: archive.tar.gz (gzipで丸ごと全体圧縮！)`;
+                    pkgHeaderMeta.textContent = `${originalTotal} KB ➔ ${currentTotal} KB (-${reductionPercent}%)`;
+
+                    accessHint.classList.remove('hidden');
+                    document.getElementById('access-hint-text').innerHTML = `<span class="text-indigo-900 font-semibold"><i class="fa-solid fa-lock mr-1"></i>全体が1つのgzipストリームに包まれています（ファイルをクリックして個別抽出の特性を確認）。</span>`;
+                }
+            } else if (state.mode === 'zip' && state.currentStep === 1) {
+                // zip: 個別圧縮＋格納
+                stageDot.className = 'w-3 h-3 rounded-full bg-emerald-500 animate-ping';
+                outBadge.classList.remove('hidden');
+                outBadge.classList.add('flex');
+                outText.textContent = `archive.zip (${currentTotal} KB / -${reductionPercent}%)`;
+
+                pkgContainer.className = 'w-full max-w-2xl rounded-2xl p-5 transition-all duration-700 border-4 border-emerald-500 bg-emerald-50/60 shadow-lg relative';
+                filesGrid.className = 'grid grid-cols-1 sm:grid-cols-2 gap-2.5 transition-all duration-500';
+                pkgHeader.classList.remove('hidden');
+                pkgHeaderLabel.innerHTML = `<i class="fa-solid fa-file-zipper text-emerald-700"></i> archive.zip (個別圧縮カプセル ＋ インデックス目次)`;
+                pkgHeaderMeta.textContent = `${originalTotal} KB ➔ ${currentTotal} KB (-${reductionPercent}%)`;
+
+                accessHint.classList.remove('hidden');
+                document.getElementById('access-hint-text').innerHTML = `<span class="text-emerald-800"><i class="fa-solid fa-bolt mr-1"></i>各ファイルが個別に圧縮されています！カードをクリックしてランダムアクセスを確認してみましょう。</span>`;
+            }
+
+            // ファイルカードの描画
+            filesGrid.innerHTML = state.files.map(file => {
+                const compressedKB = Math.round(file.sizeKB * file.compressedRatio);
+                let cardExtraClass = 'bg-white border-slate-200 shadow-sm hover:border-indigo-300';
+                let sizeDisplay = `<span class="font-mono font-bold text-slate-700">${file.sizeKB} KB</span>`;
+                let statusPill = '';
+
+                if (state.mode === 'tar' && state.currentStep === 1) {
+                    cardExtraClass = 'bg-amber-50/90 border-amber-300';
+                    statusPill = `<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-200 text-amber-900 font-mono">結合済</span>`;
+                } else if (state.mode === 'targz') {
+                    if (state.currentStep === 1) {
+                        cardExtraClass = 'bg-amber-50/90 border-amber-300';
+                        statusPill = `<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-200 text-amber-900 font-mono">tar結合</span>`;
+                    } else if (state.currentStep === 2) {
+                        cardExtraClass = 'bg-indigo-50/90 border-indigo-300';
+                        sizeDisplay = `<span class="font-mono text-xs line-through text-slate-400 mr-1">${file.sizeKB}K</span><span class="font-mono font-bold text-indigo-700">全体圧縮</span>`;
+                    }
+                } else if (state.mode === 'zip' && state.currentStep === 1) {
+                    cardExtraClass = 'file-zip-compressed shadow-sm';
+                    sizeDisplay = `<span class="font-mono text-xs line-through text-slate-400 mr-1">${file.sizeKB}K</span><span class="font-mono font-bold text-emerald-700">${compressedKB} KB</span>`;
+                    statusPill = `<span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-600 text-white font-mono"><i class="fa-solid fa-Minimize mr-0.5"></i>個別圧縮</span>`;
+                }
+
+                return `
+                    <div onclick="inspectFileAccess(${file.id})" class="file-card cursor-pointer rounded-xl p-3 border flex items-center justify-between gap-2 ${cardExtraClass}">
+                        <div class="flex items-center gap-3 min-w-0">
+                            <div class="w-10 h-10 rounded-xl ${file.bg} ${file.color} flex items-center justify-center text-lg shrink-0">
+                                <i class="fa-solid ${file.icon}"></i>
+                            </div>
+                            <div class="min-w-0">
+                                <div class="font-bold text-slate-800 text-xs sm:text-sm truncate flex items-center gap-1.5">
+                                    <span class="truncate">${file.name}</span>
+                                    ${statusPill}
+                                </div>
+                                <div class="flex items-center gap-2 text-[11px] text-slate-400 font-mono mt-0.5">
+                                    <span title="Linuxパーミッション">${file.perm}</span>
+                                    <span>•</span>
+                                    <span class="font-sans text-slate-500 truncate">${file.type}</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-2 shrink-0">
+                            <div class="text-right text-xs">
+                                ${sizeDisplay}
+                            </div>
+                            ${state.currentStep === 0 ? `
+                                <button onclick="removeFile(${file.id}, event)" title="ファイルを削除" class="w-6 h-6 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-50 flex items-center justify-center transition">
+                                    <i class="fa-solid fa-xmark text-xs"></i>
+                                </button>
+                            ` : ''}
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        // ターミナル表示の更新
+        function updateTerminal(originalTotal, currentTotal, reductionPercent) {
+            const fileNames = state.files.map(f => f.name).join(' ');
+            const cmdEl = document.getElementById('terminal-command');
+            const outEl = document.getElementById('terminal-output');
+
+            if (state.mode === 'tar') {
+                cmdEl.textContent = `tar -cvf archive.tar ${fileNames}`;
+                if (state.currentStep === 0) {
+                    outEl.innerHTML = `# -c (作成), -v (詳細表示), -f (ファイル指定)<br># 実行すると ${state.files.length} 個のファイルを無圧縮で archive.tar に結合します。`;
+                } else {
+                    outEl.innerHTML = state.files.map(f => `${f.perm} root/root ${f.sizeKB}KB ${f.name}`).join('<br>') +
+                        `<br><span class="text-amber-400 font-semibold">➔ archive.tar を生成しました (合計 ${currentTotal} KB / 圧縮なし・権限完全保持)</span>`;
+                }
+            } else if (state.mode === 'targz') {
+                if (state.currentStep === 0) {
+                    cmdEl.textContent = `tar -czvf archive.tar.gz ${fileNames}`;
+                    outEl.innerHTML = `# -z オプションを付けることで、内部で「tar結合 ➔ gzip圧縮」の2段階処理を連続実行します。`;
+                } else if (state.currentStep === 1) {
+                    cmdEl.textContent = `tar -cvf archive.tar ${fileNames}   # [第1段階: アーカイブ]`;
+                    outEl.innerHTML = `<span class="text-amber-300">[Step 1/2] tar で全ファイルを単一の archive.tar (${originalTotal} KB) に束ねました... 次は gzip で全体を圧縮します。</span>`;
+                } else {
+                    cmdEl.textContent = `tar -czvf archive.tar.gz ${fileNames}  # (内部処理: tar + gzip archive.tar)`;
+                    outEl.innerHTML = state.files.map(f => `a ${f.name} (${f.sizeKB} KB)`).join('<br>') +
+                        `<br><span class="text-indigo-400 font-semibold">➔ [Step 2/2] archive.tar 全体を gzip 圧縮し、archive.tar.gz (${currentTotal} KB / -${reductionPercent}%) を生成しました！</span>`;
+                }
+            } else if (state.mode === 'zip') {
+                cmdEl.textContent = `zip archive.zip ${fileNames}`;
+                if (state.currentStep === 0) {
+                    outEl.innerHTML = `# 各ファイルを個別にDeflate圧縮しながら archive.zip に格納します。`;
+                } else {
+                    outEl.innerHTML = state.files.map(f => {
+                        const red = Math.round((1 - f.compressedRatio) * 100);
+                        return `  adding: ${f.name} (deflated ${red}%)`;
+                    }).join('<br>') +
+                    `<br><span class="text-emerald-400 font-semibold">➔ archive.zip (${currentTotal} KB / 合計 -${reductionPercent}% 削減) を生成しました！</span>`;
+                }
+            }
+        }
+
+        // チートシートのレンダリングとフィルタリング
+        function filterCommands(filterKey) {
+            // ボタンのスタイル切り替え
+            document.querySelectorAll('.cmd-filter-btn').forEach(btn => {
+                if (btn.dataset.filter === filterKey) {
+                    btn.className = 'cmd-filter-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-900 text-white transition shadow-sm';
+                } else {
+                    btn.className = 'cmd-filter-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-white text-slate-700 border border-slate-300 hover:bg-slate-100 transition';
+                }
+            });
+
+            const listEl = document.getElementById('command-list');
+            const filtered = filterKey === 'all'
+                ? CHEATSHEET_COMMANDS
+                : CHEATSHEET_COMMANDS.filter(c => c.category === filterKey);
+
+            listEl.innerHTML = filtered.map((item) => `
+                <div onclick="copyText('${item.cmd.replace(/'/g, "\\'")}')" class="p-4 sm:px-6 hover:bg-indigo-50/40 transition cursor-pointer group flex flex-col md:flex-row md:items-center justify-between gap-3">
+                    <div class="space-y-1">
+                        <div class="flex items-center gap-2">
+                            <span class="px-2 py-0.5 rounded text-[11px] font-mono font-bold border ${item.badgeClass}">${item.badge}</span>
+                            <span class="font-bold text-slate-800 text-sm">${item.title}</span>
+                        </div>
+                        <p class="text-xs text-slate-500">${item.desc}</p>
+                    </div>
+                    <div class="flex items-center gap-2 self-start md:self-center shrink-0">
+                        <code class="px-3 py-2 rounded-xl bg-slate-900 text-emerald-400 font-mono text-xs sm:text-sm shadow-sm group-hover:bg-slate-800 transition">
+                            $ ${item.cmd}
+                        </code>
+                        <span class="w-8 h-8 rounded-lg bg-slate-100 group-hover:bg-indigo-600 group-hover:text-white text-slate-500 flex items-center justify-center transition">
+                            <i class="fa-regular fa-copy text-xs"></i>
+                        </span>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        // クリップボードコピー（iFrame制限対応のため execCommand フォールバック付き）
+        function copyCurrentCommand() {
+            const cmdText = document.getElementById('terminal-command').textContent;
+            copyText(cmdText);
+        }
+
+        function copyText(text) {
+            const textarea = document.createElement('textarea');
+            textarea.value = text;
+            textarea.style.position = 'fixed';
+            textarea.style.opacity = '0';
+            document.body.appendChild(textarea);
+            textarea.select();
+            try {
+                document.execCommand('copy');
+                showToast(`コピーしました: ${text}`, 'fa-circle-check text-emerald-400');
+            } catch (err) {
+                showToast('コピーに失敗しました', 'fa-circle-exclamation text-rose-400');
+            }
+            document.body.removeChild(textarea);
+        }
+
+        // トースト通知表示
+        let toastTimeout = null;
+        function showToast(message, iconClass = 'fa-circle-check text-emerald-400') {
+            const toast = document.getElementById('toast');
+            const toastMsg = document.getElementById('toast-message');
+            const toastIcon = document.getElementById('toast-icon');
+
+            toastMsg.textContent = message;
+            toastIcon.className = `fa-solid ${iconClass} text-lg`;
+
+            toast.classList.remove('translate-y-20', 'opacity-0');
+            toast.classList.add('translate-y-0', 'opacity-100');
+
+            if (toastTimeout) clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                toast.classList.remove('translate-y-0', 'opacity-100');
+                toast.classList.add('translate-y-20', 'opacity-0');
+            }, 2600);
+        }
+
+        // ==========================================
+        // ハフマン符号化 シミュレーター ロジック
+        // ==========================================
+        let huffmanHighlightChar = null;
+
+        function setHuffmanPreset(text) {
+            document.getElementById('huffman-input').value = text;
+            updateHuffman();
+        }
+
+        function buildHuffmanData(text) {
+            if (!text || text.length === 0) return null;
+
+            // 1. 出現頻度カウント
+            const freqMap = new Map();
+            for (const ch of text) {
+                freqMap.set(ch, (freqMap.get(ch) || 0) + 1);
+            }
+
+            // ノード配列作成
+            let nodes = [];
+            let idCounter = 1;
+            freqMap.forEach((count, char) => {
+                nodes.push({
+                    id: idCounter++,
+                    char: char,
+                    freq: count,
+                    left: null,
+                    right: null,
+                    isLeaf: true
+                });
+            });
+
+            // 1種類しか文字がない場合の特別処理
+            if (nodes.length === 1) {
+                const single = nodes[0];
+                const root = {
+                    id: idCounter++,
+                    char: null,
+                    freq: single.freq,
+                    left: single,
+                    right: null,
+                    isLeaf: false
+                };
+                const codes = new Map([[single.char, '0']]);
+                return { root, codes, freqMap };
+            }
+
+            // 2. ハフマン木の構築
+            while (nodes.length > 1) {
+                nodes.sort((a, b) => a.freq - b.freq || a.id - b.id);
+                const left = nodes.shift();
+                const right = nodes.shift();
+                nodes.push({
+                    id: idCounter++,
+                    char: null,
+                    freq: left.freq + right.freq,
+                    left: left,
+                    right: right,
+                    isLeaf: false
+                });
+            }
+
+            const root = nodes[0];
+            const codes = new Map();
+
+            function traverse(node, code) {
+                if (!node) return;
+                node.codePath = code;
+                if (node.isLeaf) {
+                    codes.set(node.char, code || '0');
+                    return;
+                }
+                traverse(node.left, code + '0');
+                traverse(node.right, code + '1');
+            }
+            traverse(root, '');
+
+            return { root, codes, freqMap };
+        }
+
+        function highlightHuffmanChar(ch) {
+            huffmanHighlightChar = ch;
+            updateHuffman();
+        }
+
+        function updateHuffman() {
+            const inputEl = document.getElementById('huffman-input');
+            const rawText = inputEl.value || 'A';
+            document.getElementById('huffman-char-count').textContent = `${rawText.length} 文字`;
+
+            const data = buildHuffmanData(rawText);
+            if (!data) return;
+
+            const { root, codes, freqMap } = data;
+
+            // 頻度順（降順）にソート
+            const sortedEntries = Array.from(freqMap.entries()).sort((a, b) => b[1] - a[1]);
+
+            // カラーパレット
+            const palette = [
+                { badge: 'bg-violet-600 text-white', pill: 'bg-violet-100 text-violet-800 border-violet-300' },
+                { badge: 'bg-sky-600 text-white', pill: 'bg-sky-100 text-sky-800 border-sky-300' },
+                { badge: 'bg-emerald-600 text-white', pill: 'bg-emerald-100 text-emerald-800 border-emerald-300' },
+                { badge: 'bg-amber-500 text-white', pill: 'bg-amber-100 text-amber-800 border-amber-300' },
+                { badge: 'bg-rose-500 text-white', pill: 'bg-rose-100 text-rose-800 border-rose-300' },
+                { badge: 'bg-indigo-600 text-white', pill: 'bg-indigo-100 text-indigo-800 border-indigo-300' }
+            ];
+            const charColorMap = new Map();
+            sortedEntries.forEach(([ch], idx) => {
+                charColorMap.set(ch, palette[idx % palette.length]);
+            });
+
+            // 1. 頻度リスト描画
+            const freqListEl = document.getElementById('huffman-freq-list');
+            freqListEl.innerHTML = sortedEntries.map(([ch, count]) => {
+                const code = codes.get(ch);
+                const ratio = Math.round((count / rawText.length) * 100);
+                const displayChar = ch === ' ' ? '␣(空白)' : ch;
+                const isSelected = huffmanHighlightChar === ch;
+                const col = charColorMap.get(ch);
+
+                return `
+                    <div
+                        onmouseenter="highlightHuffmanChar('${ch.replace(/'/g, "\\'")}')"
+                        onmouseleave="highlightHuffmanChar(null)"
+                        class="p-2.5 rounded-xl border transition cursor-pointer flex items-center justify-between gap-3 ${isSelected ? 'border-violet-500 bg-violet-50/70 shadow-sm' : 'border-slate-200 bg-slate-50/60 hover:bg-white'}"
+                    >
+                        <div class="flex items-center gap-2.5 min-w-0 flex-1">
+                            <span class="w-8 h-8 rounded-lg ${col.badge} font-mono font-bold text-sm flex items-center justify-center shrink-0 shadow-sm">
+                                ${displayChar}
+                            </span>
+                            <div class="flex-1 min-w-0">
+                                <div class="flex items-center justify-between text-xs mb-1">
+                                    <span class="font-bold text-slate-700">${count}回 <span class="font-normal text-slate-400">(${ratio}%)</span></span>
+                                    <span class="text-[11px] text-slate-500">${code.length} bit</span>
+                                </div>
+                                <div class="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                                    <div class="h-full bg-violet-500 rounded-full" style="width: ${ratio}%"></div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="shrink-0 text-right">
+                            <span class="px-2.5 py-1 rounded-lg font-mono font-bold text-xs border ${col.pill}">
+                                ${code}
+                            </span>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            // 2. ハフマン木SVG描画
+            renderHuffmanTreeSVG(root, rawText.length);
+
+            // 3. ビット列比較計算
+            const origBits = rawText.length * 8;
+            let compBits = 0;
+            for (const ch of rawText) {
+                compBits += codes.get(ch).length;
+            }
+            const savingPercent = Math.max(0, Math.round((1 - compBits / origBits) * 100));
+
+            document.getElementById('huffman-orig-bits-label').textContent = `${origBits} bits (${rawText.length} × 8 bit)`;
+            document.getElementById('huffman-comp-bits-label').textContent = `${compBits} bits (平均 ${(compBits / rawText.length).toFixed(2)} bit/文字)`;
+            document.getElementById('huffman-comp-bar').style.width = `${Math.min(100, Math.round((compBits / origBits) * 100))}%`;
+            document.getElementById('huffman-saving-badge').innerHTML = `<i class="fa-solid fa-compress"></i> ビット数を <strong>${savingPercent}% 削減</strong> (${origBits} bits ➔ ${compBits} bits)`;
+
+            // 固定長8bit表示
+            document.getElementById('huffman-orig-bitstream').innerHTML = Array.from(rawText).map(ch => {
+                const bin = ch.charCodeAt(0).toString(2).padStart(8, '0').slice(-8);
+                return `<span class="inline-block mr-1 mb-1 px-1 bg-slate-200/70 rounded text-slate-600" title="${ch}: ${bin}">${bin}</span>`;
+            }).join('');
+
+            // ハフマン可変長ビット表示
+            document.getElementById('huffman-comp-bitstream').innerHTML = Array.from(rawText).map(ch => {
+                const code = codes.get(ch);
+                const col = charColorMap.get(ch);
+                const isSelected = huffmanHighlightChar === ch;
+                return `<span class="px-1.5 py-0.5 rounded border font-bold transition ${col.pill} ${isSelected ? 'ring-2 ring-violet-500 scale-110' : ''}" title="${ch} = ${code}">${code}</span>`;
+            }).join('');
+        }
+
+        function renderHuffmanTreeSVG(root, totalChars) {
+            const container = document.getElementById('huffman-tree-container');
+            const width = 620;
+            const height = 290;
+
+            // ツリーの深さと葉の順序を計算してX,Y座標を割り当てる
+            let leafIndex = 0;
+            let maxDepth = 0;
+
+            function countLeaves(node, depth) {
+                if (!node) return 0;
+                maxDepth = Math.max(maxDepth, depth);
+                if (node.isLeaf) return 1;
+                return countLeaves(node.left, depth + 1) + countLeaves(node.right, depth + 1);
+            }
+            const totalLeaves = Math.max(1, countLeaves(root, 0));
+            const verticalGap = Math.min(62, (height - 60) / Math.max(1, maxDepth));
+
+            function assignCoords(node, depth) {
+                if (!node) return;
+                node.y = 32 + depth * verticalGap;
+                if (node.isLeaf) {
+                    const step = (width - 80) / Math.max(1, totalLeaves);
+                    node.x = 40 + step * (leafIndex + 0.5);
+                    leafIndex++;
+                } else {
+                    assignCoords(node.left, depth + 1);
+                    assignCoords(node.right, depth + 1);
+                    if (node.left && node.right) {
+                        node.x = (node.left.x + node.right.x) / 2;
+                    } else if (node.left) {
+                        node.x = node.left.x;
+                    }
+                }
+            }
+            assignCoords(root, 0);
+
+            let edgesSvg = '';
+            let nodesSvg = '';
+
+            function buildSvgElements(node) {
+                if (!node) return;
+
+                if (node.left) {
+                    const midX = (node.x + node.left.x) / 2;
+                    const midY = (node.y + node.left.y) / 2;
+                    edgesSvg += `
+                        <line x1="${node.x}" y1="${node.y}" x2="${node.left.x}" y2="${node.left.y}" stroke="#38bdf8" stroke-width="2" />
+                        <rect x="${midX - 9}" y="${midY - 9}" width="18" height="16" rx="4" fill="#0f172a" stroke="#38bdf8" stroke-width="1"/>
+                        <text x="${midX}" y="${midY + 3}" text-anchor="middle" fill="#38bdf8" font-size="10" font-family="JetBrains Mono" font-weight="bold">0</text>
+                    `;
+                    buildSvgElements(node.left);
+                }
+
+                if (node.right) {
+                    const midX = (node.x + node.right.x) / 2;
+                    const midY = (node.y + node.right.y) / 2;
+                    edgesSvg += `
+                        <line x1="${node.x}" y1="${node.y}" x2="${node.right.x}" y2="${node.right.y}" stroke="#f59e0b" stroke-width="2" />
+                        <rect x="${midX - 9}" y="${midY - 9}" width="18" height="16" rx="4" fill="#0f172a" stroke="#f59e0b" stroke-width="1"/>
+                        <text x="${midX}" y="${midY + 3}" text-anchor="middle" fill="#f59e0b" font-size="10" font-family="JetBrains Mono" font-weight="bold">1</text>
+                    `;
+                    buildSvgElements(node.right);
+                }
+
+                if (node.isLeaf) {
+                    const isHighlighted = huffmanHighlightChar === node.char;
+                    const dispChar = node.char === ' ' ? '␣' : node.char;
+                    const strokeCol = isHighlighted ? '#a855f7' : '#818cf8';
+                    const fillCol = isHighlighted ? '#6d28d9' : '#1e1b4b';
+                    nodesSvg += `
+                        <g transform="translate(${node.x}, ${node.y})">
+                            <rect x="-22" y="-16" width="44" height="36" rx="8" fill="${fillCol}" stroke="${strokeCol}" stroke-width="${isHighlighted ? 3 : 2}" />
+                            <text x="0" y="-1" text-anchor="middle" fill="#ffffff" font-size="12" font-weight="bold" font-family="JetBrains Mono">'${dispChar}'</text>
+                            <text x="0" y="13" text-anchor="middle" fill="#c7d2fe" font-size="9" font-family="JetBrains Mono">${node.codePath || '0'} (${node.freq})</text>
+                        </g>
+                    `;
+                } else {
+                    nodesSvg += `
+                        <g transform="translate(${node.x}, ${node.y})">
+                            <circle r="13" fill="#1e293b" stroke="#64748b" stroke-width="2" />
+                            <text x="0" y="4" text-anchor="middle" fill="#e2e8f0" font-size="10" font-family="JetBrains Mono" font-weight="bold">${node.freq}</text>
+                        </g>
+                    `;
+                }
+            }
+
+            buildSvgElements(root);
+            container.innerHTML = `<svg viewBox="0 0 ${width} ${height}" class="w-full h-full select-none">${edgesSvg}${nodesSvg}</svg>`;
+        }
+
+        // ==========================================
+        // 暗号化順序実験 ＆ 透過X線スキャナー ロジック
+        // ==========================================
+        let encryptionOrder = 'compress-first'; // 'compress-first' | 'encrypt-first'
+        let isXrayActive = false;
+
+        function setEncryptionOrder(order) {
+            encryptionOrder = order;
+            renderEncryptionOrderExperiment();
+        }
+
+        function renderEncryptionOrderExperiment() {
+            const btnCorrect = document.getElementById('btn-order-correct');
+            const btnWrong = document.getElementById('btn-order-wrong');
+            const pipelineEl = document.getElementById('enc-order-pipeline');
+            const expEl = document.getElementById('enc-order-explanation');
+
+            if (encryptionOrder === 'compress-first') {
+                btnCorrect.className = 'px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 bg-emerald-600 text-white shadow';
+                btnWrong.className = 'px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 text-slate-400 hover:text-white';
+
+                pipelineEl.innerHTML = `
+                    <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+                        <div class="text-xs font-bold text-slate-500">1. 元データ（規則性あり）</div>
+                        <div class="font-mono text-xs bg-white p-2.5 rounded-lg border text-slate-700">"AAAAABBBBBCCCCCDDDDD"</div>
+                        <div class="flex items-center justify-between text-xs pt-1">
+                            <span class="text-slate-500">サイズ: <strong>1,000 KB</strong></span>
+                            <span class="px-2 py-0.5 rounded bg-sky-100 text-sky-800 font-semibold">重複パターン多数</span>
+                        </div>
+                    </div>
+                    <div class="p-4 rounded-2xl bg-indigo-50/70 border-2 border-indigo-400 space-y-2 relative">
+                        <div class="text-xs font-bold text-indigo-700">2. 先に圧縮（ハフマン符号化等）</div>
+                        <div class="font-mono text-xs bg-white p-2.5 rounded-lg border border-indigo-200 text-indigo-900">"5A 5B 5C 5D" (ビット短縮)</div>
+                        <div class="flex items-center justify-between text-xs pt-1">
+                            <span class="text-indigo-900">サイズ: <strong>220 KB (-78%!)</strong></span>
+                            <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold">大幅削減に成功</span>
+                        </div>
+                    </div>
+                    <div class="p-4 rounded-2xl bg-emerald-50/70 border-2 border-emerald-500 space-y-2">
+                        <div class="text-xs font-bold text-emerald-800">3. 最後に暗号化（AES-256等）</div>
+                        <div class="font-mono text-xs bg-slate-900 p-2.5 rounded-lg text-emerald-400 truncate">9f86d081884c7d659a2feaa0...</div>
+                        <div class="flex items-center justify-between text-xs pt-1">
+                            <span class="text-emerald-950">最終サイズ: <strong>220 KB</strong></span>
+                            <span class="px-2 py-0.5 rounded bg-emerald-600 text-white font-bold">軽量 ＆ 高セキュリティ</span>
+                        </div>
+                    </div>
+                `;
+
+                expEl.className = 'rounded-2xl p-4 sm:p-5 border bg-emerald-50/70 border-emerald-300 text-emerald-950 flex items-start gap-3.5';
+                expEl.innerHTML = `
+                    <i class="fa-solid fa-circle-check text-emerald-600 text-xl mt-0.5"></i>
+                    <div class="text-xs sm:text-sm space-y-1 leading-relaxed">
+                        <div class="font-bold">正解のパイプライン（圧縮 ➔ 暗号化）：</div>
+                        <p>平文（元のファイル）には同じ単語や文字の偏りが多く含まれているため、<strong>先に圧縮をかけることでハフマン符号化やLZ77が最大限に働き、サイズが220KBまで縮みます。</strong>その小さなデータに対して暗号化を施すため、処理も速くサイズも最小になります。</p>
+                    </div>
+                `;
+            } else {
+                btnCorrect.className = 'px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 text-slate-400 hover:text-white';
+                btnWrong.className = 'px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 bg-rose-600 text-white shadow';
+
+                pipelineEl.innerHTML = `
+                    <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+                        <div class="text-xs font-bold text-slate-500">1. 元データ（規則性あり）</div>
+                        <div class="font-mono text-xs bg-white p-2.5 rounded-lg border text-slate-700">"AAAAABBBBBCCCCCDDDDD"</div>
+                        <div class="flex items-center justify-between text-xs pt-1">
+                            <span class="text-slate-500">サイズ: <strong>1,000 KB</strong></span>
+                            <span class="px-2 py-0.5 rounded bg-sky-100 text-sky-800 font-semibold">重複パターン多数</span>
+                        </div>
+                    </div>
+                    <div class="p-4 rounded-2xl bg-amber-50/70 border-2 border-amber-400 space-y-2">
+                        <div class="text-xs font-bold text-amber-800">2. 先に暗号化（完全なランダム化）</div>
+                        <div class="font-mono text-xs bg-slate-900 p-2.5 rounded-lg text-amber-400 truncate">e3b0c44298fc1c149afbf4c8...</div>
+                        <div class="flex items-center justify-between text-xs pt-1">
+                            <span class="text-amber-900">サイズ: <strong>1,000 KB</strong></span>
+                            <span class="px-2 py-0.5 rounded bg-amber-200 text-amber-900 font-bold">文字の出現頻度が均等化</span>
+                        </div>
+                    </div>
+                    <div class="p-4 rounded-2xl bg-rose-50/80 border-2 border-rose-500 space-y-2">
+                        <div class="text-xs font-bold text-rose-800">3. 後から圧縮を試みる（失敗！）</div>
+                        <div class="font-mono text-xs bg-white p-2.5 rounded-lg border border-rose-300 text-rose-700">ハフマン木の枝が全て同じ長さに</div>
+                        <div class="flex items-center justify-between text-xs pt-1">
+                            <span class="text-rose-950">最終サイズ: <strong>1,002 KB (0%削減)</strong></span>
+                            <span class="px-2 py-0.5 rounded bg-rose-600 text-white font-bold">全く縮まない！</span>
+                        </div>
+                    </div>
+                `;
+
+                expEl.className = 'rounded-2xl p-4 sm:p-5 border bg-rose-50/80 border-rose-300 text-rose-950 flex items-start gap-3.5';
+                expEl.innerHTML = `
+                    <i class="fa-solid fa-triangle-exclamation text-rose-600 text-xl mt-0.5"></i>
+                    <div class="text-xs sm:text-sm space-y-1 leading-relaxed">
+                        <div class="font-bold">なぜ「暗号化 ➔ 圧縮」だと一切縮まないのか？</div>
+                        <p>優れた暗号化アルゴリズム（AESやGPG）は、元のデータの規則性を完全に消し去り、<strong>すべてのバイト（0x00〜0xFF）がほぼ均等な確率で出現する「疑似乱数（エントロピー最大）」</strong>に変換します。文字の偏りが無くなるため、後からハフマン符号化やgzipをかけても<strong>圧縮率は0%（ヘッダー分むしろ微増）</strong>になってしまいます。</p>
+                    </div>
+                `;
+            }
+        }
+
+        function toggleXrayView() {
+            isXrayActive = !isXrayActive;
+            renderXrayComparison();
+        }
+
+        function renderXrayComparison() {
+            const btn = document.getElementById('btn-xray-toggle');
+            const btnText = document.getElementById('xray-btn-text');
+            const zipBox = document.getElementById('zip-xray-box');
+            const targzBox = document.getElementById('targz-xray-box');
+
+            if (!isXrayActive) {
+                btn.className = 'px-5 py-3 rounded-2xl font-bold text-xs sm:text-sm bg-slate-900 text-white hover:bg-rose-600 transition shadow-md flex items-center justify-center gap-2 shrink-0';
+                btnText.textContent = 'パスワード無しで内部をスキャンする（ハッカー視点）';
+
+                zipBox.innerHTML = `
+                    <div class="text-xs font-bold text-slate-500 mb-2">通常表示（ファイルアイコン）</div>
+                    <div class="p-4 rounded-xl bg-slate-100 flex items-center justify-between">
+                        <div class="flex items-center gap-3">
+                            <i class="fa-solid fa-file-zipper text-2xl text-emerald-600"></i>
+                            <div>
+                                <div class="font-mono font-bold text-sm text-slate-800">secret.zip</div>
+                                <div class="text-xs text-slate-500">パスワード保護されたZIPアーカイブ</div>
+                            </div>
+                        </div>
+                        <span class="px-2.5 py-1 rounded bg-slate-200 text-slate-700 text-xs font-mono"><i class="fa-solid fa-lock mr-1"></i>Locked</span>
+                    </div>
+                `;
+
+                targzBox.innerHTML = `
+                    <div class="text-xs font-bold text-slate-500 mb-2">通常表示（ファイルアイコン）</div>
+                    <div class="p-4 rounded-xl bg-slate-100 flex items-center justify-between">
+                        <div class="flex items-center gap-3">
+                            <i class="fa-solid fa-file-shield text-2xl text-indigo-600"></i>
+                            <div>
+                                <div class="font-mono font-bold text-sm text-slate-800">secret.tar.gz.gpg</div>
+                                <div class="text-xs text-slate-500">GPG / AES-256 暗号化ストリーム</div>
+                            </div>
+                        </div>
+                        <span class="px-2.5 py-1 rounded bg-slate-200 text-slate-700 text-xs font-mono"><i class="fa-solid fa-lock mr-1"></i>Locked</span>
+                    </div>
+                `;
+            } else {
+                btn.className = 'px-5 py-3 rounded-2xl font-bold text-xs sm:text-sm bg-rose-600 text-white hover:bg-slate-900 transition shadow-md flex items-center justify-center gap-2 shrink-0 ring-4 ring-rose-200';
+                btnText.textContent = 'スキャン中：パスワード無しで見える情報を表示中';
+
+                zipBox.innerHTML = `
+                    <div class="text-xs font-mono font-bold text-rose-600 mb-1 flex items-center justify-between">
+                        <span>$ unzip -l secret.zip (パスワード不要で実行可能!)</span>
+                        <span class="px-2 py-0.5 rounded bg-rose-100 text-rose-700">ファイル名露出</span>
+                    </div>
+                    <div class="space-y-1.5 font-mono text-xs">
+                        <div class="p-2 rounded bg-rose-50 border border-rose-300 flex items-center justify-between">
+                            <span class="font-bold text-rose-900"><i class="fa-regular fa-eye text-rose-600 mr-1"></i>2026_M&A買収計画書.pdf (420 KB)</span>
+                            <span class="text-[10px] px-1.5 py-0.5 bg-slate-800 text-emerald-400 rounded">中身のみ暗号化</span>
+                        </div>
+                        <div class="p-2 rounded bg-rose-50 border border-rose-300 flex items-center justify-between">
+                            <span class="font-bold text-rose-900"><i class="fa-regular fa-eye text-rose-600 mr-1"></i>全社員_給与テーブル.xlsx (180 KB)</span>
+                            <span class="text-[10px] px-1.5 py-0.5 bg-slate-800 text-emerald-400 rounded">中身のみ暗号化</span>
+                        </div>
+                        <div class="p-2 rounded bg-amber-100/80 border border-amber-400 text-amber-950 text-[11px]">
+                            <i class="fa-solid fa-list mr-1"></i><strong>セントラルディレクトリ（目次）:</strong> 平文のまま記録されているため、ファイル名・サイズ・更新日時がすべて読み取れます。
+                        </div>
+                    </div>
+                `;
+
+                targzBox.innerHTML = `
+                    <div class="text-xs font-mono font-bold text-indigo-700 mb-1 flex items-center justify-between">
+                        <span>$ file secret.tar.gz.gpg (パスワード無しで解析)</span>
+                        <span class="px-2 py-0.5 rounded bg-indigo-100 text-indigo-800">完全ブラックボックス</span>
+                    </div>
+                    <div class="p-4 rounded-xl bg-slate-900 text-slate-400 font-mono text-xs space-y-2 border-2 border-indigo-500">
+                        <div class="text-indigo-400 font-bold flex items-center gap-2">
+                            <i class="fa-solid fa-shield-virus"></i>
+                            <span>GPG Symmetric Encrypted Data (AES-256)</span>
+                        </div>
+                        <div class="text-[11px] text-slate-500 break-all leading-relaxed">
+                            8c 0d 04 09 03 02 7a 91 b4 e2 01 f9 3c 88 2d 50 19 a4 77 c1 6e ... (先頭から末尾まで完全な乱数バイト列)
+                        </div>
+                        <div class="pt-1 text-emerald-400 text-[11px] font-sans font-bold">
+                            ✓ ファイル名・ファイル数・ディレクトリ構造のすべてが暗号層の奥にあり、一切見えません。
+                        </div>
+                    </div>
+                `;
+            }
+        }
+
+        // ==========================================
+        // 辞書型圧縮（LZ77 / スライド辞書）＆ DEFLATE 統合ロジック
+        // ==========================================
+        let lz77State = {
+            text: 'ABRACADABRA_ABRACADABRA',
+            tokens: [],       // { type: 'literal'|'match', char, distance, length, startIndex, matchSourceIndex }
+            currentStep: 0,   // 0 .. tokens.length
+            windowSize: 32,   // スライド辞書（検索バッファ）の最大保持文字数
+            autoPlayTimer: null
+        };
+
+        function setLZ77Preset(presetText) {
+            document.getElementById('lz77-input').value = presetText;
+            initLZ77Simulation();
+        }
+
+        // LZ77トークン列の計算（最小一致長 = 2文字以上）
+        function computeLZ77Tokens(text, windowSize = 32) {
+            const chars = Array.from(text);
+            const tokens = [];
+            let pos = 0;
+
+            while (pos < chars.length) {
+                const searchStart = Math.max(0, pos - windowSize);
+                let bestMatchDistance = 0;
+                let bestMatchLength = 0;
+                let bestMatchSource = -1;
+
+                // 検索バッファ内から最長一致を探す
+                for (let i = searchStart; i < pos; i++) {
+                    let len = 0;
+                    while (
+                        pos + len < chars.length &&
+                        chars[i + len] === chars[pos + len] &&
+                        i + len < pos && // わかりやすい辞書参照のため検索バッファ内を参照
+                        len < 18
+                    ) {
+                        len++;
+                    }
+                    if (len >= 2 && len >= bestMatchLength) {
+                        bestMatchLength = len;
+                        bestMatchDistance = pos - i;
+                        bestMatchSource = i;
+                    }
+                }
+
+                if (bestMatchLength >= 2) {
+                    const matchedStr = chars.slice(pos, pos + bestMatchLength).join('');
+                    tokens.push({
+                        type: 'match',
+                        text: matchedStr,
+                        distance: bestMatchDistance,
+                        length: bestMatchLength,
+                        startIndex: pos,
+                        matchSourceIndex: bestMatchSource
+                    });
+                    pos += bestMatchLength;
+                } else {
+                    tokens.push({
+                        type: 'literal',
+                        text: chars[pos],
+                        distance: 0,
+                        length: 1,
+                        startIndex: pos,
+                        matchSourceIndex: -1
+                    });
+                    pos += 1;
+                }
+            }
+            return tokens;
+        }
+
+        function initLZ77Simulation() {
+            stopLZ77AutoPlay();
+            const rawInput = document.getElementById('lz77-input').value || 'ABRACADABRA';
+            lz77State.text = rawInput;
+            lz77State.tokens = computeLZ77Tokens(rawInput, lz77State.windowSize);
+            // 初期表示で効果がすぐわかるよう最終ステップ（全体走査完了）または先頭に設定
+            lz77State.currentStep = lz77State.tokens.length;
+
+            const slider = document.getElementById('lz77-slider');
+            slider.max = lz77State.tokens.length;
+            slider.value = lz77State.currentStep;
+
+            renderLZ77UI();
+            renderDeflatePipelineComparison();
+        }
+
+        function stepLZ77(delta) {
+            stopLZ77AutoPlay();
+            const maxStep = lz77State.tokens.length;
+            let next = lz77State.currentStep + delta;
+            if (next > maxStep) next = 0;
+            if (next < 0) next = 0;
+            lz77State.currentStep = next;
+            document.getElementById('lz77-slider').value = next;
+            renderLZ77UI();
+        }
+
+        function jumpLZ77Step(stepVal) {
+            stopLZ77AutoPlay();
+            lz77State.currentStep = parseInt(stepVal, 10);
+            renderLZ77UI();
+        }
+
+        function resetLZ77() {
+            stopLZ77AutoPlay();
+            lz77State.currentStep = 1;
+            document.getElementById('lz77-slider').value = 1;
+            renderLZ77UI();
+        }
+
+        function toggleLZ77AutoPlay() {
+            if (lz77State.autoPlayTimer) {
+                stopLZ77AutoPlay();
+                return;
+            }
+            if (lz77State.currentStep >= lz77State.tokens.length) {
+                lz77State.currentStep = 0;
+            }
+            document.getElementById('icon-lz77-play').className = 'fa-solid fa-pause';
+            document.getElementById('text-lz77-play').textContent = '一時停止';
+
+            lz77State.autoPlayTimer = setInterval(() => {
+                if (lz77State.currentStep < lz77State.tokens.length) {
+                    lz77State.currentStep++;
+                    document.getElementById('lz77-slider').value = lz77State.currentStep;
+                    renderLZ77UI();
+                } else {
+                    stopLZ77AutoPlay();
+                }
+            }, 750);
+        }
+
+        function stopLZ77AutoPlay() {
+            if (lz77State.autoPlayTimer) {
+                clearInterval(lz77State.autoPlayTimer);
+                lz77State.autoPlayTimer = null;
+            }
+            const iconEl = document.getElementById('icon-lz77-play');
+            const textEl = document.getElementById('text-lz77-play');
+            if (iconEl && textEl) {
+                iconEl.className = 'fa-solid fa-play';
+                textEl.textContent = '自動再生';
+            }
+        }
+
+        function renderLZ77UI() {
+            const chars = Array.from(lz77State.text);
+            const tokens = lz77State.tokens;
+            const step = lz77State.currentStep; // 1..tokens.length (0は未走査)
+
+            document.getElementById('lz77-step-counter').textContent = `${step} / ${tokens.length}`;
+
+            // 現在注目しているトークン（step > 0 の場合は tokens[step - 1]）
+            const activeToken = step > 0 ? tokens[step - 1] : null;
+            const processedCharCount = activeToken
+                ? activeToken.startIndex + activeToken.length
+                : 0;
+
+            // アクションバナーの更新
+            const bannerEl = document.getElementById('lz77-Action-Banner');
+            if (!activeToken) {
+                bannerEl.innerHTML = `
+                    <span class="text-slate-300"><i class="fa-solid fa-circle-play text-cyan-400 mr-1.5"></i>「1トークン進める」または「自動再生」を押すと、左から順番にスライド辞書で走査します。</span>
+                `;
+            } else if (activeToken.type === 'match') {
+                bannerEl.innerHTML = `
+                    <div class="flex items-center gap-2 text-cyan-300 font-bold">
+                        <span class="px-2 py-0.5 rounded bg-cyan-500 text-slate-950 font-mono text-xs">辞書ヒット!</span>
+                        <span>文字列 <code class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-400/40 font-mono">"${activeToken.text}"</code> は <strong>${activeToken.distance}文字前</strong>から<strong>${activeToken.length}文字分</strong>と完全一致！</span>
+                    </div>
+                    <span class="font-mono text-xs px-2.5 py-1 rounded-lg bg-cyan-600 text-white font-bold">
+                        ➔ [${activeToken.distance}, ${activeToken.length}] に圧縮置換
+                    </span>
+                `;
+            } else {
+                bannerEl.innerHTML = `
+                    <div class="flex items-center gap-2 text-slate-200">
+                        <span class="px-2 py-0.5 rounded bg-slate-700 text-slate-300 font-mono text-xs">新規文字 (Literal)</span>
+                        <span>文字 <code class="px-1.5 py-0.5 rounded bg-slate-700 text-white font-mono">'${activeToken.text}'</code> は直近の辞書に2文字以上の一致がないため、そのまま出力して辞書に登録します。</span>
+                    </div>
+                    <span class="font-mono text-xs px-2.5 py-1 rounded-lg bg-slate-700 text-slate-200">
+                        ➔ '${activeToken.text}'
+                    </span>
+                `;
+            }
+
+            // テープの各文字セルの描画
+            const tapeEl = document.getElementById('lz77-tape-container');
+            const curStart = activeToken ? activeToken.startIndex : 0;
+            const curEnd = activeToken ? activeToken.startIndex + activeToken.length : 0;
+            const dictStart = Math.max(0, curStart - lz77State.windowSize);
+
+            tapeEl.innerHTML = chars.map((ch, idx) => {
+                const disp = ch === ' ' ? '␣' : ch.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                let cellStyle = 'bg-slate-800 border-slate-700 text-slate-400';
+                let badgeHtml = `<span class="text-[9px] text-slate-500 font-mono">${idx}</span>`;
+
+                if (activeToken) {
+                    const isCurrentTarget = idx >= curStart && idx < curEnd;
+                    const isMatchedSource = activeToken.type === 'match' &&
+                        idx >= activeToken.matchSourceIndex &&
+                        idx < activeToken.matchSourceIndex + activeToken.length;
+                    const isInDictionary = idx >= dictStart && idx < curStart;
+
+                    if (isCurrentTarget) {
+                        cellStyle = 'bg-amber-500 text-slate-950 border-amber-300 font-extrabold scale-105 shadow-lg ring-2 ring-amber-300 z-10';
+                        badgeHtml = `<span class="text-[9px] text-slate-900 font-mono font-bold">現在</span>`;
+                    } else if (isMatchedSource) {
+                        cellStyle = 'bg-cyan-500 text-slate-950 border-cyan-300 font-extrabold scale-105 shadow-lg ring-2 ring-cyan-300 z-10';
+                        badgeHtml = `<span class="text-[9px] text-slate-900 font-mono font-bold">参照元</span>`;
+                    } else if (isInDictionary) {
+                        cellStyle = 'bg-emerald-950/90 border-emerald-600/70 text-emerald-300';
+                        badgeHtml = `<span class="text-[9px] text-emerald-500 font-mono">辞書</span>`;
+                    }
+                }
+
+                return `
+                    <div class="w-9 h-12 rounded-xl border flex flex-col items-center justify-center transition-all duration-300 select-none ${cellStyle}">
+                        <span class="font-mono text-sm leading-none">${disp}</span>
+                        ${badgeHtml}
+                    </div>
+                `;
+            }).join('');
+
+            // トークンストリームの描画
+            const streamEl = document.getElementById('lz77-tokens-stream');
+            const visibleTokens = tokens.slice(0, step);
+
+            if (visibleTokens.length === 0) {
+                streamEl.innerHTML = `<span class="text-xs text-slate-400">まだトークンが出力されていません。ステップを進めてください。</span>`;
+            } else {
+                streamEl.innerHTML = visibleTokens.map((t, i) => {
+                    const isCurrent = (i === step - 1);
+                    const ringClass = isCurrent ? 'ring-2 ring-offset-1 ring-cyan-500 scale-105' : 'opacity-90 hover:opacity-100';
+                    const safeText = t.text.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+                    if (t.type === 'match') {
+                        return `
+                            <button onclick="jumpLZ77Step(${i + 1})" class="px-3 py-1.5 rounded-xl bg-cyan-600 text-white font-mono text-xs font-bold shadow-sm transition flex items-center gap-1.5 ${ringClass}" title="${t.distance}文字前から${t.length}文字分 ('${t.text}') を参照">
+                                <i class="fa-solid fa-rotate-left text-[10px] text-cyan-200"></i>
+                                <span>[${t.distance}, ${t.length}]</span>
+                                <span class="text-[10px] px-1.5 py-0.2 rounded bg-cyan-800 text-cyan-100 font-normal">"${safeText}"</span>
+                            </button>
+                        `;
+                    } else {
+                        return `
+                            <button onclick="jumpLZ77Step(${i + 1})" class="px-2.5 py-1.5 rounded-xl bg-white border border-slate-300 text-slate-700 font-mono text-xs font-semibold shadow-sm transition ${ringClass}" title="生文字 (Literal)">
+                                '${safeText}'
+                            </button>
+                        `;
+                    }
+                }).join('');
+            }
+
+            // 圧縮統計の更新
+            const totalChars = chars.length;
+            const totalTokens = tokens.length;
+            const matchTokensCount = tokens.filter(t => t.type === 'match').length;
+            const replacedCharsCount = tokens.filter(t => t.type === 'match').reduce((acc, t) => acc + t.length, 0);
+            const charReductionPercent = totalChars > 0 ? Math.max(0, Math.round((1 - totalTokens / totalChars) * 100)) : 0;
+
+            document.getElementById('lz77-orig-stat').textContent = `${totalChars} 文字`;
+            document.getElementById('lz77-comp-stat').textContent = `${totalTokens} トークン`;
+            document.getElementById('lz77-reduction-badge').textContent = `要素数 -${charReductionPercent}%`;
+            document.getElementById('lz77-stat-detail').innerHTML = `
+                全 ${totalChars} 文字のうち、<strong>${replacedCharsCount} 文字分</strong>が計 ${matchTokensCount} 個の <code class="font-mono text-cyan-300">[距離, 長さ]</code> ポインタに置き換えられました！
+            `;
+        }
+
+        // DEFLATE（生データ vs ハフマン単体 vs LZ77単体 vs DEFLATE統合）比較カードの描画
+        function renderDeflatePipelineComparison() {
+            const text = lz77State.text || 'ABRACADABRA_ABRACADABRA';
+            document.getElementById('deflate-current-sample').textContent = `"${text}"`;
+
+            const chars = Array.from(text);
+            const rawBits = chars.length * 8;
+
+            // 1. ハフマン単体のビット数計算
+            const huffData = buildHuffmanData(text);
+            let huffmanOnlyBits = rawBits;
+            if (huffData) {
+                huffmanOnlyBits = chars.reduce((sum, ch) => sum + huffData.codes.get(ch).length, 0);
+            }
+
+            // 2. LZ77単体のビット数概算（リテラル=9bit, ポインタ[距離,長さ]=15bit換算）
+            const tokens = lz77State.tokens;
+            const lz77OnlyBits = tokens.reduce((sum, t) => sum + (t.type === 'match' ? 15 : 9), 0);
+
+            // 3. DEFLATE（LZ77トークン列に対してさらにハフマン符号化を適用した場合の実効ビット数）
+            const tokenSymbols = tokens.map(t => t.type === 'match' ? `M_${t.length}` : `L_${t.text}`);
+            const freqMap = new Map();
+            tokenSymbols.forEach(s => freqMap.set(s, (freqMap.get(s) || 0) + 1));
+            // 情報エントロピーに基づくハフマン符号長 + 距離オフセットビット(4bit)
+            let deflateBits = 0;
+            tokens.forEach(t => {
+                const sym = t.type === 'match' ? `M_${t.length}` : `L_${t.text}`;
+                const prob = freqMap.get(sym) / tokens.length;
+                const codeLen = Math.max(1, Math.ceil(-Math.log2(prob)));
+                deflateBits += codeLen + (t.type === 'match' ? 4 : 0);
+            });
+            deflateBits = Math.min(huffmanOnlyBits, lz77OnlyBits, Math.max(8, deflateBits));
+
+            const stages = [
+                {
+                    step: 'Stage 0',
+                    title: '未圧縮（元の生データ）',
+                    bits: rawBits,
+                    color: 'bg-slate-500',
+                    border: 'border-slate-700 bg-slate-900/70',
+                    desc: `1文字 = 8 bit 固定長 (${chars.length}文字)`
+                },
+                {
+                    step: '方式 A',
+                    title: 'ハフマン符号化のみ',
+                    bits: huffmanOnlyBits,
+                    color: 'bg-violet-500',
+                    border: 'border-violet-500/40 bg-slate-900/70',
+                    desc: '文字の偏りだけでビット短縮（フレーズの繰り返しは未活用）'
+                },
+                {
+                    step: '方式 B',
+                    title: '辞書型 (LZ77) のみ',
+                    bits: lz77OnlyBits,
+                    color: 'bg-cyan-500',
+                    border: 'border-cyan-500/40 bg-slate-900/70',
+                    desc: `繰り返しを ${tokens.length} 個のトークン・ポインタに置換`
+                },
+                {
+                    step: 'DEFLATE (A+B統合)',
+                    title: 'LZ77 ＋ ハフマン符号',
+                    bits: deflateBits,
+                    color: 'bg-gradient-to-r from-emerald-400 to-cyan-400',
+                    border: 'border-2 border-emerald-400 bg-emerald-950/40 shadow-lg shadow-emerald-950/50',
+                    desc: '辞書で繰り返しを消した後、さらにハフマンで極限までビット短縮！'
+                }
+            ];
+
+            const container = document.getElementById('deflate-comparison-cards');
+            container.innerHTML = stages.map(s => {
+                const ratio = rawBits > 0 ? Math.min(100, Math.round((s.bits / rawBits) * 100)) : 100;
+                const saving = Math.max(0, 100 - ratio);
+                return `
+                    <div class="rounded-2xl p-4 border ${s.border} flex flex-col justify-between space-y-3">
+                        <div class="space-y-1">
+                            <div class="flex items-center justify-between text-[11px] font-mono">
+                                <span class="text-indigo-300 font-bold">${s.step}</span>
+                                <span class="px-2 py-0.5 rounded bg-white/10 text-white font-bold">${saving > 0 ? `-${saving}% 削減` : '基準 (100%)'}</span>
+                            </div>
+                            <div class="font-bold text-white text-sm">${s.title}</div>
+                            <p class="text-[11px] text-slate-300 leading-relaxed">${s.desc}</p>
+                        </div>
+                        <div class="space-y-1.5 pt-2">
+                            <div class="flex items-baseline justify-between font-mono">
+                                <span class="text-xs text-slate-400">データ量:</span>
+                                <span class="text-base font-extrabold text-white">${s.bits} <span class="text-xs font-normal text-slate-300">bits</span></span>
+                            </div>
+                            <div class="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden">
+                                <div class="h-full ${s.color} rounded-full transition-all duration-500" style="width: ${ratio}%"></div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        // 初期化処理
+        window.onload = function () {
+            initFiles();
+            updateUI();
+            filterCommands('all');
+            initLZ77Simulation();
+            updateHuffman();
+            renderEncryptionOrderExperiment();
+            renderXrayComparison();
+        };
+    </script>
+</body>
+</html>
